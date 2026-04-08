@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
@@ -10,6 +10,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'iphone-12-pro', use: { ...devices['iPhone 12 Pro'] } },
+    { name: 'iphone-se', use: { ...devices['iPhone SE'] } },
+    { name: 'pixel-5', use: { ...devices['Pixel 5'] } },
   ],
   webServer: [
     {
