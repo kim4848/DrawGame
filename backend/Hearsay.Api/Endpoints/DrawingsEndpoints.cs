@@ -43,7 +43,7 @@ public static class DrawingsEndpoints
             {
                 imageUrl = blob.GetSasUrl(d.Content, TimeSpan.FromHours(1)),
                 word = d.Word
-            });
+            }).Where(d => d.imageUrl != null);
             return Results.Ok(result);
         });
 

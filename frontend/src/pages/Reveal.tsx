@@ -11,6 +11,8 @@ import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
 
+const MISSING_DRAWING_TEXT = 'Ingen tegning';
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -95,7 +97,7 @@ async function exportChainAsImage(chain: ChainRevealDto): Promise<Blob> {
       const prefix = entry.type === 'WORD' ? '\u{1F4DD} ' : '\u{1F4AC} ';
       ctx.fillStyle = '#2D2A26';
       ctx.font = 'bold 18px sans-serif';
-      ctx.fillText(prefix + (entry.content || ''), PAD, y + 4);
+      ctx.fillText(entry.type === 'DRAW' ? MISSING_DRAWING_TEXT : prefix + (entry.content || ''), PAD, y + 4);
       y += textEntryH + gapH;
     }
   }
@@ -310,7 +312,7 @@ export default function Reveal() {
   return (
     <>
       <MetaTags {...metaPresets.reveal} image={ogImageUrl} />
-      <div className="clay-bg flex flex-col items-center p-4">
+      <div className="clay-bg flex flex-col items-center p-4 max-[359px]:pt-16">
         <h1 className="font-heading text-3xl font-bold mb-2 text-warm-dark">Hvad skete der?</h1>
       <p className="text-warm-mid mb-6 font-medium">
         Kæde {chainIndex + 1} af {chains.length} — startet af <strong>{chain.originPlayerName}</strong>
@@ -325,7 +327,9 @@ export default function Reveal() {
             <p className="text-xs text-warm-mid mb-1 font-heading font-medium">
               Runde {entry.roundNumber + 1} — {entry.playerName}
             </p>
-            {entry.type === 'DRAW' ? (
+            {entry.type === 'DRAW' && !entry.content ? (
+              <p className="text-warm-mid font-medium">{MISSING_DRAWING_TEXT}</p>
+            ) : entry.type === 'DRAW' ? (
               <img
                 src={entry.content || ''}
                 alt={`Tegning af ${entry.playerName}`}

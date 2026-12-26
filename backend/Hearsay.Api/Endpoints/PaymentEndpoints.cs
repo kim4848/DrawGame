@@ -18,6 +18,14 @@ public static class PaymentEndpoints
         group.MapPost("/portal", CreatePortal).RequireAuthorization();
     }
 
+    private static string GetReturnUrl(IConfiguration config)
+    {
+        var siteUrl = config["VITE_PUBLIC_SITE_URL"];
+        if (string.IsNullOrWhiteSpace(siteUrl))
+            siteUrl = "http://localhost:8083";
+        return $"{siteUrl.TrimEnd('/')}/premium";
+    }
+
     private static async Task<IResult> CreateCheckout(
         HttpContext context,
         PaymentService paymentService,
@@ -33,8 +41,7 @@ public static class PaymentEndpoints
 
         try
         {
-            var frontendUrl = config["VITE_API_BASE_URL"]?.Replace("/api", "") ?? "http://localhost:3000";
-            var returnUrl = $"{frontendUrl}/premium";
+            var returnUrl = GetReturnUrl(config);
 
             var checkoutUrl = await paymentService.CreateCheckoutSession(userId, userEmail, returnUrl);
             return Results.Ok(new { url = checkoutUrl });
@@ -110,8 +117,7 @@ public static class PaymentEndpoints
                 return Results.BadRequest(new { error = "No subscription found" });
             }
 
-            var frontendUrl = config["VITE_API_BASE_URL"]?.Replace("/api", "") ?? "http://localhost:3000";
-            var returnUrl = $"{frontendUrl}/premium";
+            var returnUrl = GetReturnUrl(config);
 
             var sessionService = new Stripe.BillingPortal.SessionService();
             var session = await sessionService.CreateAsync(new Stripe.BillingPortal.SessionCreateOptions

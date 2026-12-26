@@ -18,7 +18,7 @@ Add these variables to your `.env` file (or production environment):
 
 ```bash
 # Plausible Analytics
-VITE_PLAUSIBLE_DOMAIN=apps.kjsoft.dk          # Your site domain
+VITE_PLAUSIBLE_DOMAIN=draw.apps.kjsoft.dk          # Your site domain
 VITE_PLAUSIBLE_API_HOST=https://plausible.io  # Optional, defaults to plausible.io
 ```
 
@@ -27,7 +27,7 @@ If `VITE_PLAUSIBLE_DOMAIN` is **not set**, analytics will be disabled (graceful 
 ### Plausible Account Setup
 
 1. Create account at [plausible.io](https://plausible.io)
-2. Add your domain (e.g., `apps.kjsoft.dk`)
+2. Add your domain (e.g., `draw.apps.kjsoft.dk`)
 3. Copy the domain name to `VITE_PLAUSIBLE_DOMAIN`
 4. Deploy and verify tracking in Plausible dashboard
 

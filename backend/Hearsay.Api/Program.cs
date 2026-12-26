@@ -58,7 +58,7 @@ if (!string.IsNullOrEmpty(jwtSecret))
 
 // CORS
 var allowedOrigins = builder.Configuration["ALLOWED_ORIGINS"]?.Split(',')
-    ?? new[] { "https://apps.kjsoft.dk", "http://localhost:3000", "http://localhost:8083" };
+    ?? new[] { "https://draw.apps.kjsoft.dk", "http://localhost:3000", "http://localhost:8083" };
 
 builder.Services.AddCors(options =>
 {
@@ -111,10 +111,13 @@ app.MapGet("/health", async (DuckDbService duckDb, BlobStorageService blobStorag
         ["azure_blob_storage"] = new(blobHealthy ? "healthy" : "unhealthy", blobMessage)
     };
 
-    var overallStatus = duckDbHealthy && blobHealthy ? "healthy" : "degraded";
+    var healthy = duckDbHealthy && blobHealthy;
+    var overallStatus = healthy ? "healthy" : "degraded";
     logger.LogInformation("Health check result: {Status}", overallStatus);
 
-    return Results.Ok(new Hearsay.Api.Models.HealthCheckResponse(overallStatus, components));
+    return Results.Json(
+        new Hearsay.Api.Models.HealthCheckResponse(overallStatus, components),
+        statusCode: healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
 });
 
 app.Run();

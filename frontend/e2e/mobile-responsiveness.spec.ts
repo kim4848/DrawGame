@@ -191,7 +191,7 @@ test.describe('Mobile Responsiveness', () => {
     await ctx2.close();
   });
 
-  test('color selector buttons are fully visible and scrollable on small devices', async ({ browser }) => {
+  test('color selector buttons are fully visible on small devices', async ({ browser }) => {
     // Use a very small mobile viewport (320px width - iPhone SE)
     const ctx1 = await browser.newContext({ viewport: { width: 320, height: 568 } });
     const ctx2 = await browser.newContext();
@@ -232,9 +232,7 @@ test.describe('Mobile Responsiveness', () => {
     // First color button should be visible
     await expect(firstColorBtn).toBeVisible();
 
-    // Rainbow button might require scrolling on 320px viewport
-    // Check if it's in the DOM
-    await expect(rainbowBtn).toBeAttached();
+    await expect(rainbowBtn).toBeVisible();
 
     // Verify all color buttons have proper touch target size (44x44px minimum)
     const firstBox = await firstColorBtn.boundingBox();
@@ -242,26 +240,20 @@ test.describe('Mobile Responsiveness', () => {
     expect(firstBox!.width).toBeGreaterThanOrEqual(40); // Allow slight tolerance
     expect(firstBox!.height).toBeGreaterThanOrEqual(40);
 
-    // Scroll the color palette container to the end to access rainbow button
-    await rainbowBtn.scrollIntoViewIfNeeded();
-    await expect(rainbowBtn).toBeVisible();
-
     // Verify rainbow button is also properly sized
     const rainbowBox = await rainbowBtn.boundingBox();
     expect(rainbowBox).not.toBeNull();
     expect(rainbowBox!.width).toBeGreaterThanOrEqual(40);
     expect(rainbowBox!.height).toBeGreaterThanOrEqual(40);
 
-    // Verify buttons are interactive after scrolling
+    // Verify buttons are interactive
     await rainbowBtn.click();
     await expect(host.getByTestId('color-picker-dropdown')).toBeVisible();
 
-    // Scroll back and click first color
-    await firstColorBtn.scrollIntoViewIfNeeded();
-    await firstColorBtn.click();
-
-    // Color picker dropdown should close and black color should be selected
+    // The dropdown covers the palette on small screens, so it is closed before picking a preset color
+    await host.getByLabel('Luk farvevælger').click();
     await expect(host.getByTestId('color-picker-dropdown')).not.toBeVisible();
+    await firstColorBtn.click();
 
     await ctx1.close();
     await ctx2.close();

@@ -536,13 +536,14 @@ public class DuckDbService : IDisposable
 
     // Chain entry operations
 
-    public async Task AddChainEntry(ChainEntry entry)
+    /// <summary>Adds the entry, or returns false if the chain already has one for that round.</summary>
+    public async Task<bool> AddChainEntry(ChainEntry entry)
     {
         await _writeLock.WaitAsync();
         try
         {
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "INSERT INTO chain_entries (id, chain_id, round_number, player_id, type, content, submitted_at) VALUES ($id, $chain_id, $round_number, $player_id, $type, $content, $submitted_at)";
+            cmd.CommandText = "INSERT INTO chain_entries (id, chain_id, round_number, player_id, type, content, submitted_at) VALUES ($id, $chain_id, $round_number, $player_id, $type, $content, $submitted_at) ON CONFLICT DO NOTHING";
             cmd.Parameters.Add(new DuckDBParameter("id", entry.Id));
             cmd.Parameters.Add(new DuckDBParameter("chain_id", entry.ChainId));
             cmd.Parameters.Add(new DuckDBParameter("round_number", entry.RoundNumber));
@@ -550,7 +551,7 @@ public class DuckDbService : IDisposable
             cmd.Parameters.Add(new DuckDBParameter("type", entry.Type));
             cmd.Parameters.Add(new DuckDBParameter("content", entry.Content));
             cmd.Parameters.Add(new DuckDBParameter("submitted_at", entry.SubmittedAt));
-            await cmd.ExecuteNonQueryAsync();
+            return await cmd.ExecuteNonQueryAsync() > 0;
         }
         finally
         {
@@ -626,20 +627,31 @@ public class DuckDbService : IDisposable
         return playerIds;
     }
 
-    public async Task AdvanceRound(string roomId)
+    /// <summary>
+    /// Moves the room from the given round to the next one, or to REVEAL after the last round.
+    /// Does nothing if the room has already moved on, so concurrent requests cannot skip a round.
+    /// </summary>
+    public async Task CompleteRound(string roomId, int round, bool isLastRound)
     {
         await _writeLock.WaitAsync();
         try
         {
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "UPDATE chains SET current_round = current_round + 1 WHERE room_id = $room_id";
+            cmd.CommandText = isLastRound
+                ? "UPDATE rooms SET status = 'REVEAL' WHERE id = $room_id AND status = 'ACTIVE'"
+                : "UPDATE chains SET current_round = current_round + 1 WHERE room_id = $room_id AND current_round = $round";
             cmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
-            await cmd.ExecuteNonQueryAsync();
+            if (!isLastRound)
+                cmd.Parameters.Add(new DuckDBParameter("round", round));
+            var updated = await cmd.ExecuteNonQueryAsync();
 
-            using var cmd2 = _connection.CreateCommand();
-            cmd2.CommandText = "UPDATE rooms SET round_started_at = current_timestamp WHERE id = $room_id";
-            cmd2.Parameters.Add(new DuckDBParameter("room_id", roomId));
-            await cmd2.ExecuteNonQueryAsync();
+            if (updated > 0 && !isLastRound)
+            {
+                using var timerCmd = _connection.CreateCommand();
+                timerCmd.CommandText = "UPDATE rooms SET round_started_at = current_timestamp WHERE id = $room_id";
+                timerCmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
+                await timerCmd.ExecuteNonQueryAsync();
+            }
             _cache.Remove($"room:{roomId}");
         }
         finally
@@ -655,9 +667,10 @@ public class DuckDbService : IDisposable
             SELECT ce.content, prev.content AS word
             FROM chain_entries ce
             JOIN chain_entries prev ON prev.chain_id = ce.chain_id AND prev.round_number = ce.round_number - 1
-            WHERE ce.type = 'DRAW' AND prev.type IN ('WORD', 'GUESS') AND ce.content IS NOT NULL
+            WHERE ce.type = 'DRAW' AND prev.type IN ('WORD', 'GUESS') AND ce.content IS NOT NULL AND ce.content <> $missing
             ORDER BY RANDOM()
             LIMIT $count";
+        cmd.Parameters.Add(new DuckDBParameter("missing", ChainEntry.MissingDrawing));
         cmd.Parameters.Add(new DuckDBParameter("count", count));
         using var reader = await cmd.ExecuteReaderAsync();
         var results = new List<(string Content, string Word)>();
