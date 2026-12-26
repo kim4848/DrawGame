@@ -28,9 +28,13 @@ export default function AdBanner({ slot, format = 'auto' }: AdBannerProps) {
     // Don't load for premium users or during loading state
     if (loading || isPremium) return;
 
+    // Without a client ID no ad is shown, so don't contact Google
+    const clientId = import.meta.env.VITE_ADSENSE_CLIENT_ID;
+    if (!clientId) return;
+
     // Check if script already exists
     if (document.querySelector('script[src*="adsbygoogle"]')) {
-      setScriptLoaded(true);
+      queueMicrotask(() => setScriptLoaded(true));
       return;
     }
 
@@ -41,10 +45,7 @@ export default function AdBanner({ slot, format = 'auto' }: AdBannerProps) {
       script.async = true; // Non-blocking load (rendering-script-defer-async pattern)
       script.crossOrigin = 'anonymous';
 
-      const clientId = import.meta.env.VITE_ADSENSE_CLIENT_ID;
-      if (clientId) {
-        script.setAttribute('data-ad-client', clientId);
-      }
+      script.setAttribute('data-ad-client', clientId);
 
       script.onload = () => setScriptLoaded(true);
       script.onerror = () => {

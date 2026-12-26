@@ -122,7 +122,14 @@ public class TestLogger : ILogger
         var entry = new LogEntry(logLevel, _categoryName, message, exception);
 
         _provider.Logs.Add(entry);
-        _output.WriteLine($"[{logLevel}] {_categoryName}: {message}");
+        try
+        {
+            _output.WriteLine($"[{logLevel}] {_categoryName}: {message}");
+        }
+        catch (InvalidOperationException)
+        {
+            // The host also logs during shutdown, when no test is active
+        }
     }
 }
 

@@ -22,7 +22,7 @@ test.describe('Public Lobby', () => {
     // Host creates a public game
     await host.goto('/');
     await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByLabel('Offentligt spil').check();
+    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
     await host.getByRole('button', { name: 'Opret spil' }).click();
     await expect(host).toHaveURL('/lobby');
 
@@ -49,7 +49,7 @@ test.describe('Public Lobby', () => {
     // Create a public game with only 2 players max
     await host.goto('/');
     await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByLabel('Offentligt spil').check();
+    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
     await host.getByLabel('Max spillere').fill('2');
     await host.getByRole('button', { name: 'Opret spil' }).click();
     await expect(host).toHaveURL('/lobby');
@@ -85,7 +85,7 @@ test.describe('Public Lobby', () => {
     // Host creates a public game
     await host.goto('/');
     await host.getByPlaceholder('Dit navn').fill('NytSpil');
-    await host.getByLabel('Offentligt spil').check();
+    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
     await host.getByRole('button', { name: 'Opret spil' }).click();
 
     // Wait for auto-refresh (max 5 seconds + buffer)
@@ -102,7 +102,7 @@ test.describe('Public Lobby', () => {
     // Host creates public game
     await host.goto('/');
     await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByLabel('Offentligt spil').check();
+    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
     await host.getByRole('button', { name: 'Opret spil' }).click();
 
     const roomCode = await host.getByTestId('room-code').textContent();
@@ -147,12 +147,12 @@ test.describe('Home Page Public Game Toggle', () => {
   });
 
   test('displays public game toggle on room creation', async ({ page }) => {
-    await expect(page.getByLabel('Offentligt spil')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Offentligt spil' })).toBeVisible();
   });
 
   test('creates public room when toggle is enabled', async ({ page }) => {
     await page.getByPlaceholder('Dit navn').fill('Vært');
-    await page.getByLabel('Offentligt spil').check();
+    await page.getByRole('switch', { name: 'Offentligt spil' }).check();
     await page.getByRole('button', { name: 'Opret spil' }).click();
 
     await expect(page).toHaveURL('/lobby');
@@ -179,7 +179,7 @@ test.describe('Home Page Public Game Toggle', () => {
   });
 
   test('displays min/max player controls when creating public game', async ({ page }) => {
-    await page.getByLabel('Offentligt spil').check();
+    await page.getByRole('switch', { name: 'Offentligt spil' }).check();
 
     await expect(page.getByLabel('Min spillere')).toBeVisible();
     await expect(page.getByLabel('Max spillere')).toBeVisible();

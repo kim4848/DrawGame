@@ -27,7 +27,7 @@ export default defineConfig({
       url: 'http://localhost:8084',
       reuseExistingServer: true,
       timeout: 15000,
-      env: { VITE_API_PROXY: 'http://localhost:5050' },
+      env: { VITE_API_PROXY: 'http://localhost:5050', VITE_ADSENSE_CLIENT_ID: '' },
     },
   ],
 });

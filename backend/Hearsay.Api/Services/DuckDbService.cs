@@ -296,7 +296,9 @@ public class DuckDbService : IDisposable
             using var cmd = _connection.CreateCommand();
             if (status == "ACTIVE")
             {
-                cmd.CommandText = "UPDATE rooms SET status = $status, round_started_at = current_timestamp WHERE id = $id";
+                // Set from .NET: current_timestamp is stored in the server's local time, but timeouts compare with UTC
+                cmd.CommandText = "UPDATE rooms SET status = $status, round_started_at = $now WHERE id = $id";
+                cmd.Parameters.Add(new DuckDBParameter("now", DateTime.UtcNow));
             }
             else
             {
@@ -648,7 +650,8 @@ public class DuckDbService : IDisposable
             if (updated > 0 && !isLastRound)
             {
                 using var timerCmd = _connection.CreateCommand();
-                timerCmd.CommandText = "UPDATE rooms SET round_started_at = current_timestamp WHERE id = $room_id";
+                timerCmd.CommandText = "UPDATE rooms SET round_started_at = $now WHERE id = $room_id";
+                timerCmd.Parameters.Add(new DuckDBParameter("now", DateTime.UtcNow));
                 timerCmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
                 await timerCmd.ExecuteNonQueryAsync();
             }
