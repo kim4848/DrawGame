@@ -41,7 +41,7 @@ if (!string.IsNullOrEmpty(jwtSecret))
 
 // CORS
 var allowedOrigins = builder.Configuration["ALLOWED_ORIGINS"]?.Split(',')
-    ?? new[] { "https://apps.kjsoft.dk", "http://localhost:3000", "http://localhost:8083" };
+    ?? new[] { "https://draw.apps.kjsoft.dk", "http://localhost:3000", "http://localhost:8083" };
 
 builder.Services.AddCors(options =>
 {

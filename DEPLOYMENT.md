@@ -42,7 +42,7 @@ The application consists of two Docker containers deployed behind Cosmos Server 
 
 | Variable | Description | Example |
 |---|---|---|
-| `VITE_PUBLIC_SITE_URL` | Public site URL for share links and redirects | `https://apps.kjsoft.dk` |
+| `VITE_PUBLIC_SITE_URL` | Public site URL for share links and redirects | `https://draw.apps.kjsoft.dk` |
 
 **Note:** If not set, share links will use `window.location.origin` (browser's current URL).
 
