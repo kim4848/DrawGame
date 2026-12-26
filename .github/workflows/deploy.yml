@@ -1,19 +1,14 @@
-name: Deploy to Production
+name: Publish images
 
+# Cosmos Server pulls the published images, so nothing connects to the server from here
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: 'Type "deploy" to confirm deployment'
-        required: true
-        default: ''
 
-# Never run two deployments at the same time
 concurrency:
-  group: production
+  group: publish
   cancel-in-progress: false
 
 jobs:
@@ -21,88 +16,45 @@ jobs:
     name: Tests
     uses: ./.github/workflows/ci.yml
 
-  deploy:
-    name: Deploy to Production Server
+  publish:
+    name: Publish ${{ matrix.app }}
     needs: tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [backend, frontend]
 
     steps:
-      - name: Validate deployment confirmation
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          if [ "${{ github.event.inputs.confirm }}" != "deploy" ]; then
-            echo "❌ Deployment not confirmed. Please type 'deploy' to proceed."
-            exit 1
-          fi
-          echo "✅ Deployment confirmed"
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - name: Deployment trigger info
-        env:
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-        run: |
-          if [ "${{ github.event_name }}" == "push" ]; then
-            echo "🤖 Automatic deployment triggered by push to main"
-            echo "📝 Commit: ${{ github.sha }}"
-            echo "👤 Author: $COMMIT_AUTHOR"
-          else
-            echo "👤 Manual deployment triggered by ${{ github.actor }}"
-          fi
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Setup SSH
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Validate environment on server
-        run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && ./scripts/validate-env.sh"
-
-      - name: Pull latest code
-        run: |
-          BRANCH="${{ github.ref_name }}"
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && git fetch origin && git checkout $BRANCH && git pull origin $BRANCH"
-
-      - name: Stop current deployment
-        run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && docker compose down"
-
-      - name: Build and start services
-        run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && docker compose up --build -d"
-
-      - name: Health check
-        run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && ./scripts/health-check.sh"
-
-      - name: Deployment summary
-        if: success()
-        run: |
-          DEPLOYED_COMMIT=$(ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd ${{ secrets.DEPLOY_PATH }} && git rev-parse --short HEAD")
-          echo "✅ Deployment completed successfully!"
-          echo "📊 Summary:"
-          echo "  - Server: ${{ secrets.DEPLOY_HOST }}"
-          echo "  - Branch: ${{ github.ref_name }}"
-          echo "  - Commit: $DEPLOYED_COMMIT"
-          echo "  - Deployed by: ${{ github.actor }}"
-          echo "  - Trigger: ${{ github.event_name }}"
-          echo "  - Timestamp: $(date -u +"%Y-%m-%d %H:%M:%S UTC")"
-
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -f ~/.ssh/deploy_key
-
-      - name: Notify on failure
-        if: failure()
-        run: |
-          echo "❌ Deployment failed! Check the logs above for details."
-          echo "🔄 Rollback may be needed - see DEPLOYMENT.md for rollback procedure."
-          exit 1
+      # Build arguments end up in the public frontend bundle, so they must never be secrets
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.app }}
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/kim4848/drawgame-${{ matrix.app }}:latest
+            ghcr.io/kim4848/drawgame-${{ matrix.app }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            VITE_PUBLIC_SITE_URL=https://draw.apps.kjsoft.dk
+            VITE_STRIPE_PUBLISHABLE_KEY=${{ vars.VITE_STRIPE_PUBLISHABLE_KEY }}
+          cache-from: type=gha
