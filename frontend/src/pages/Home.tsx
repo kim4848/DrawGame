@@ -61,7 +61,7 @@ export default function Home() {
   };
 
   return (
-    <div className="clay-bg flex flex-col items-center justify-center p-4 min-h-screen">
+    <div className="clay-bg flex flex-col items-center justify-center p-4 max-[359px]:pt-16 min-h-screen">
       <h1 className="font-heading text-4xl sm:text-5xl font-bold mb-2 text-warm-dark text-center px-2">
         Hvad sker der egentlig?
       </h1>

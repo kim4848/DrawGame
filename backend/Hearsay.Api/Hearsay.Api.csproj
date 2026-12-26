@@ -12,7 +12,7 @@
     <PackageReference Include="DuckDB.NET.Bindings.Full" Version="1.5.0" />
     <PackageReference Include="DuckDB.NET.Data" Version="1.5.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
-    <PackageReference Include="Stripe.net" Version="47.8.0" />
+    <PackageReference Include="Stripe.net" Version="48.0.0" />
   </ItemGroup>
 
 </Project>

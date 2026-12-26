@@ -37,6 +37,7 @@ async function setupGame(browser: Browser, playerCount: number) {
   }
 
   // Host starts game with short timer to speed up test
+  await host.getByRole('button', { name: 'Tidsbegrænsning' }).click();
   await host.getByRole('button', { name: /Kort/ }).click();
   await host.getByRole('button', { name: 'Start spillet' }).click();
 
@@ -179,6 +180,41 @@ test.describe('Gameplay rounds - 3 players', () => {
     await expect(p1.getByText('Kæde 1 af 3')).toBeVisible();
 
     await closeAll(contexts);
+  });
+});
+
+// ============================================================
+// A player who disconnects must not break the game for the others
+// ============================================================
+test.describe('Disconnected player', () => {
+  test('missing drawing shows a message in guess round and reveal', async ({ browser }) => {
+    test.setTimeout(120000); // A player only counts as inactive after 30s
+    const { pages, contexts } = await setupGame(browser, 3);
+    const [p1, p2, p3] = pages;
+
+    for (const p of pages) {
+      await p.getByPlaceholder(/F.eks/).fill('sol');
+      await p.getByRole('button', { name: 'Indsend' }).click();
+    }
+    await expect(p3.getByText(/Tegn:/)).toBeVisible({ timeout: 10000 });
+    await contexts[2].close();
+
+    for (const p of [p1, p2]) await p.getByRole('button', { name: 'Indsend' }).click();
+
+    // Player 2 guesses on player 3's chain, which has no drawing
+    await expect(p2.getByText(/nåede ikke at tegne/)).toBeVisible({ timeout: 70000 });
+    await expect(p2.getByAltText('Tegning at gætte')).toHaveCount(0);
+    await expect(p1.getByAltText('Tegning at gætte')).toBeVisible();
+
+    const roomId = await p1.evaluate(() => localStorage.getItem('myRoomId'));
+    const reveal = await p1.request.get(`/api/rooms/${roomId}/reveal`);
+    expect(reveal.ok()).toBe(true);
+    const { chains } = await reveal.json();
+    const missing = chains.find((c: { originPlayerName: string }) => c.originPlayerName === 'Spiller3').entries[1];
+    expect(missing).toMatchObject({ type: 'DRAW', content: null });
+
+    await contexts[0].close();
+    await contexts[1].close();
   });
 });
 

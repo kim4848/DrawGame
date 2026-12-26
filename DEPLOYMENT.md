@@ -129,7 +129,7 @@ STRIPE_PRICE_ID=price_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 
 # Frontend
-VITE_API_BASE_URL=https://api.yourdomain.com
+VITE_PUBLIC_SITE_URL=https://yourdomain.com
 ```
 
 ### 2. Validate Environment
@@ -263,7 +263,7 @@ docker compose up -d
 
 ### Frontend can't connect to backend
 
-- Verify `VITE_API_BASE_URL` matches backend URL
+- Verify nginx in the frontend container can reach `backend:5000`
 - Check CORS configuration: `ALLOWED_ORIGINS` includes frontend domain
 - Ensure Cosmos Server reverse proxy is routing correctly
 

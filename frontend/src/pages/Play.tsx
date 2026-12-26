@@ -157,7 +157,7 @@ export default function Play() {
   return (
     <div className="clay-bg flex flex-col items-center p-2 sm:p-4">
       <div className="w-full max-w-2xl">
-        <div className="sticky top-0 z-10 bg-cream/95 backdrop-blur-sm py-2 sm:py-0 sm:bg-transparent flex justify-between items-center mb-2 sm:mb-4 px-2 sm:px-0 -mx-2 sm:mx-0">
+        <div className="sticky top-0 z-10 bg-cream/95 backdrop-blur-sm py-2 sm:py-0 sm:bg-transparent flex justify-between items-center min-h-12 lg:min-h-0 mb-2 sm:mb-4 pl-2 pr-16 sm:pl-0 lg:pr-0 -mx-2 sm:mx-0">
           <div className="flex items-center gap-2">
             <p className="text-warm-mid font-heading font-medium text-sm sm:text-base">Runde {currentRound + 1} af {totalRounds}</p>
             {!isConnected && (
@@ -220,7 +220,7 @@ export default function Play() {
           />
         )}
 
-        {roundType === 'GUESS' && assignment?.content && (
+        {roundType === 'GUESS' && assignment && (
           <GuessInput
             imageUrl={assignment.content}
             onSubmit={handleGuessSubmit}

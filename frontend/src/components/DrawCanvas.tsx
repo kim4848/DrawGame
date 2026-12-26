@@ -19,6 +19,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const logicalSize = useRef({ width: 1, height: 1 });
   const lastPos = useRef<{ x: number; y: number } | null>(null);
   const undoStack = useRef<ImageData[]>([]);
   const redoStack = useRef<ImageData[]>([]);
@@ -55,8 +56,11 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     let maxHeight: number;
 
     if (viewportWidth < 768) {
-      // Mobile: 70% of viewport height
-      maxHeight = viewportHeight * 0.7;
+      // Mobile: fill the space left below the toolbar, keeping the submit button on screen.
+      // The canvas blocks touch scrolling, so it must not push the button out of view.
+      const canvasTop = canvas.getBoundingClientRect().top + window.scrollY;
+      const submitButtonSpace = 80;
+      maxHeight = Math.max(180, viewportHeight - canvasTop - submitButtonSpace);
     } else if (viewportWidth < 1024) {
       // Tablet: 60% of viewport, max 500px
       maxHeight = Math.min(500, viewportHeight * 0.6);
@@ -71,7 +75,11 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
 
     // Set display size (CSS pixels)
     canvas.style.width = `${displayWidth}px`;
-    canvas.style.height = `${maxHeight}px`;
+    canvas.style.height = 'auto';
+    // Shrink proportionally if the screen gets narrower (e.g. device rotation)
+    canvas.style.maxWidth = '100%';
+    canvas.style.aspectRatio = `${displayWidth} / ${maxHeight}`;
+    logicalSize.current = { width: displayWidth, height: maxHeight };
 
     const ctx = canvas.getContext('2d')!;
     // Scale all drawing operations by devicePixelRatio
@@ -86,13 +94,12 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
   const getPos = (e: React.MouseEvent | React.TouchEvent) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
-    // Don't scale by canvas.width/rect.width because ctx is already scaled by dpr
-    // Just convert to canvas-relative CSS pixels
-    if ('touches' in e) {
-      const touch = e.touches[0];
-      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
-    }
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    // Map to logical drawing units (ctx is already scaled by dpr), excluding the CSS border
+    const point = 'touches' in e ? e.touches[0] : e;
+    return {
+      x: (point.clientX - rect.left - canvas.clientLeft) * (logicalSize.current.width / canvas.clientWidth),
+      y: (point.clientY - rect.top - canvas.clientTop) * (logicalSize.current.height / canvas.clientHeight),
+    };
   };
 
   const startDraw = (e: React.MouseEvent | React.TouchEvent) => {
@@ -223,7 +230,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
             max="20"
             value={brushSize}
             onChange={(e) => setBrushSize(Number(e.target.value))}
-            className="flex-1 max-w-[120px] accent-coral min-h-[44px]"
+            className="flex-1 min-w-0 max-w-[120px] accent-coral min-h-[44px]"
             aria-label="Penselstørrelse"
           />
 
@@ -295,7 +302,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
         </div>
 
         {/* Bottom row: Color palette */}
-        <div className="flex items-center justify-center gap-1">
+        <div className="grid grid-cols-5 justify-items-center sm:flex sm:items-center sm:justify-center gap-1">
           {COLORS.map((c) => (
             <button
               key={c}
