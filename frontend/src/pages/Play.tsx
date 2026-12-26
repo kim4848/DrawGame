@@ -7,8 +7,12 @@ import DrawCanvas from '../components/DrawCanvas';
 import GuessInput from '../components/GuessInput';
 import Timer from '../components/Timer';
 import ConfirmModal from '../components/ConfirmModal';
+import AdBanner from '../components/AdBanner';
 import { addToast } from '../store/toastStore';
 import { getRandomWord, type RandomWord } from '../utils/wordGenerator';
+import { setGameContext } from '../config/sentry';
+import { MetaTags } from '../components/MetaTags';
+import { metaPresets } from '../config/metaPresets';
 
 export default function Play() {
   const navigate = useNavigate();
@@ -57,6 +61,16 @@ export default function Play() {
     if (roomStatus === 'REVEAL') navigate('/reveal');
     if (roomStatus === 'DONE') navigate('/');
   }, [roomId, playerId, roomStatus, navigate]);
+
+  // Update Sentry game context for better error tracking
+  useEffect(() => {
+    const roomCode = localStorage.getItem('myRoomCode') ?? undefined;
+    setGameContext(
+      roomId ?? undefined,
+      roomCode,
+      playerId ?? undefined
+    );
+  }, [roomId, playerId]);
 
   // Prevent accidental browser close/refresh during active game
   useEffect(() => {
@@ -148,6 +162,8 @@ export default function Play() {
             <p className="text-red-600 mt-3 text-xs">⚠️ Ingen forbindelse</p>
           )}
         </div>
+        {/* Ad banner for free tier users during waiting period */}
+        <AdBanner />
       </div>
     );
   }
@@ -155,9 +171,11 @@ export default function Play() {
   const timerSeconds = roundType === 'DRAW' ? drawTimer : guessTimer;
 
   return (
-    <div className="clay-bg flex flex-col items-center p-2 sm:p-4">
-      <div className="w-full max-w-2xl">
-        <div className="sticky top-0 z-10 bg-cream/95 backdrop-blur-sm py-2 sm:py-0 sm:bg-transparent flex justify-between items-center min-h-12 lg:min-h-0 mb-2 sm:mb-4 pl-2 pr-16 sm:pl-0 lg:pr-0 -mx-2 sm:mx-0">
+    <>
+      <MetaTags {...metaPresets.play} />
+      <div className="clay-bg flex flex-col items-center p-2 sm:p-4">
+        <div className="w-full max-w-2xl">
+          <div className="sticky top-0 z-10 bg-cream/95 backdrop-blur-sm py-2 sm:py-0 sm:bg-transparent flex justify-between items-center min-h-12 lg:min-h-0 mb-2 sm:mb-4 pl-2 pr-16 sm:pl-0 lg:pr-0 -mx-2 sm:mx-0">
           <div className="flex items-center gap-2">
             <p className="text-warm-mid font-heading font-medium text-sm sm:text-base">Runde {currentRound + 1} af {totalRounds}</p>
             {!isConnected && (
@@ -248,6 +266,7 @@ export default function Play() {
           setPendingNavigation(null);
         }}
       />
-    </div>
+      </div>
+    </>
   );
 }

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Elements } from '@stripe/react-stripe-js';
 import { getStripe } from '../config/stripe';
 import StripeCheckoutForm from '../components/StripeCheckoutForm';
+import { analytics } from '../utils/analytics';
 import '../styles/PremiumUpgrade.css';
 
 type PaymentMethod = 'stripe' | 'mobilepay' | null;
@@ -11,6 +12,11 @@ export default function PremiumUpgrade() {
   const navigate = useNavigate();
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>(null);
   const stripePromise = getStripe();
+
+  // Track pricing page view on mount
+  useEffect(() => {
+    analytics.prisingSide();
+  }, []);
 
   const handleMethodSelect = (method: PaymentMethod) => {
     setSelectedMethod(method);

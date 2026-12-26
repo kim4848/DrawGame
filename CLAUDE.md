@@ -35,7 +35,7 @@ npx playwright test -g "create room and see room code"
 
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
-There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests, and both Docker builds. It runs on pull requests, and as part of the deploy workflow on push to `main`.
+There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 
 ### Polling
 
-No WebSockets. `useRoomPoll` polls `GET /api/rooms/{id}/poll?playerId={id}` every 2s (5s when the tab is hidden or the player has submitted, with backoff on errors) and writes the result to `gameStore`. A new polled field must be added to `PollResponse` in both `Models/Dtos.cs` and `types.ts`, and to `gameStore` (`updateFromPoll`, initial state, `clear`).
+No WebSockets. `useRoomPoll` polls `GET /api/rooms/{id}/poll?playerId={id}` every 2s (5s when the tab is hidden, with backoff on errors) and writes the result to `gameStore`. A new polled field must be added to `PollResponse` in both `Models/Dtos.cs` and `types.ts`, and to `gameStore` (`updateFromPoll`, initial state, `clear`).
 
 ### DuckDB
 
@@ -128,6 +128,7 @@ GET    /health                       — 200 "healthy", or 503 "degraded" if Duc
 | `STRIPE_SECRET_KEY` | Stripe API secret key (required for payments) |
 | `STRIPE_PRICE_ID` | Stripe Price ID for the subscription |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
+| `SENTRY_DSN` | Sentry DSN for error tracking (optional) |
 | `VITE_STRIPE_PUBLISHABLE_KEY` | Stripe publishable key |
 | `VITE_PUBLIC_SITE_URL` | Public site URL. Frontend: share links (default: `window.location.origin`). Backend: Stripe return URLs (default: `http://localhost:8083`) |
 

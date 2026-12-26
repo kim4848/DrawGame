@@ -1,6 +1,11 @@
 namespace Hearsay.Api.Models;
 
-public record CreateRoomRequest(string Name);
+public record CreateRoomRequest(
+    string Name,
+    bool? IsPublic = false,
+    int? MinPlayers = null,
+    int? MaxPlayers = null
+);
 public record CreateRoomResponse(string RoomId, string RoomCode, string PlayerId);
 
 public record JoinRoomRequest(string Name);
@@ -29,7 +34,10 @@ public record PollResponse(
     int DrawTimer = 90,
     int GuessTimer = 30,
     string? NextRoomCode = null,
-    string? WordPackId = null
+    string? WordPackId = null,
+    int? CurrentPlayers = null,
+    int? MinPlayers = null,
+    int? MaxPlayers = null
 );
 
 public record RoomStateResponse(string RoomId, string Code, string Status, string HostId, List<PlayerDto> Players);
@@ -42,3 +50,14 @@ public record PlayAgainRequest(string PlayerId);
 public record PlayAgainResponse(string RoomId, string RoomCode, string PlayerId);
 
 public record UploadResponse(string BlobUrl);
+
+public record PublicRoomDto(
+    string RoomCode,
+    string HostName,
+    int CurrentPlayers,
+    int MinPlayers,
+    int MaxPlayers,
+    string Status
+);
+
+public record PublicRoomsResponse(List<PublicRoomDto> Rooms);

@@ -2,6 +2,7 @@ import { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { checkSession, logout as apiLogout, login as apiLogin, register as apiRegister } from '../api';
 import type { AuthResponse, LoginRequest, RegisterRequest, LoginResponse } from '../api';
+import { setUserContext } from '../config/sentry';
 
 export interface AuthContextType {
   user: AuthResponse | null;
@@ -61,7 +62,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     apiLogout();
     setUser(null);
+    setUserContext(null); // Clear Sentry user context
   };
+
+  // Update Sentry user context when user changes
+  useEffect(() => {
+    if (user) {
+      setUserContext({
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+      });
+    } else {
+      setUserContext(null);
+    }
+  }, [user]);
 
   return (
     <AuthContext.Provider

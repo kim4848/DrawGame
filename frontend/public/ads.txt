@@ -1,0 +1,4 @@
+# ads.txt file for Google AdSense verification
+# Publisher ID: ca-pub-9315411312874494
+
+google.com, pub-9315411312874494, DIRECT, f08c47fec0942fa0

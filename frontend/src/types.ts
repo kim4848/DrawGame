@@ -74,3 +74,12 @@ export interface WordPack {
   isDefault: boolean;
   createdAt: string;
 }
+
+export interface PublicRoomDto {
+  roomCode: string;
+  hostName: string;
+  currentPlayers: number;
+  maxPlayers: number;
+  minPlayers: number;
+  status: string;
+}

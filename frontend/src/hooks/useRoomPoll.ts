@@ -8,7 +8,6 @@ export function useRoomPoll() {
   const roomId = useGameStore((s) => s.roomId);
   const playerId = useGameStore((s) => s.playerId);
   const roomStatus = useGameStore((s) => s.roomStatus);
-  const hasSubmitted = useGameStore((s) => s.hasSubmitted);
   const updateFromPoll = useGameStore((s) => s.updateFromPoll);
 
   const [isConnected, setIsConnected] = useState(true);
@@ -24,9 +23,6 @@ export function useRoomPoll() {
     const getNextInterval = () => {
       // Pause polling when tab is hidden (battery optimization)
       if (!isPageVisible()) return 5000;
-
-      // Slow down polling when player has submitted (battery optimization)
-      if (hasSubmitted) return 5000;
 
       // Exponential backoff on errors
       if (consecutiveErrorsRef.current > 0) {
@@ -108,7 +104,7 @@ export function useRoomPoll() {
       if (timeoutId) clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [roomId, playerId, roomStatus, hasSubmitted, updateFromPoll, isConnected]);
+  }, [roomId, playerId, roomStatus, updateFromPoll, isConnected]);
 
   return { isConnected };
 }

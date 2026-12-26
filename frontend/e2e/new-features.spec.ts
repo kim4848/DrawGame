@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Browser } from '@playwright/test';
+import { clearButton, openToolMenu } from './helpers';
 
 /**
  * Helper: Creates a room with host + player2, starts game, and advances to a specified phase.
@@ -140,6 +141,7 @@ test.describe('Undo/Redo', () => {
   test('undo and redo buttons are visible on draw screen', async ({ browser }) => {
     const { host, ctx1, ctx2 } = await getToDrawScreen(browser);
 
+    await openToolMenu(host);
     await expect(host.getByRole('button', { name: 'Fortryd' })).toBeVisible();
     await expect(host.getByRole('button', { name: 'Gendan' })).toBeVisible();
 
@@ -151,6 +153,7 @@ test.describe('Undo/Redo', () => {
     const { host, ctx1, ctx2 } = await getToDrawScreen(browser);
 
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
+    await openToolMenu(host);
     await expect(undoBtn).toBeDisabled();
 
     await ctx1.close();
@@ -161,6 +164,7 @@ test.describe('Undo/Redo', () => {
     const { host, ctx1, ctx2 } = await getToDrawScreen(browser);
 
     const redoBtn = host.getByRole('button', { name: 'Gendan' });
+    await openToolMenu(host);
     await expect(redoBtn).toBeDisabled();
 
     await ctx1.close();
@@ -180,6 +184,7 @@ test.describe('Undo/Redo', () => {
 
     // Undo should now be enabled
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
+    await openToolMenu(host);
     await expect(undoBtn).toBeEnabled();
 
     await ctx1.close();
@@ -201,12 +206,15 @@ test.describe('Undo/Redo', () => {
     const redoBtn = host.getByRole('button', { name: 'Gendan' });
 
     // Undo
+    await openToolMenu(host);
     await undoBtn.click();
+    await openToolMenu(host);
     await expect(undoBtn).toBeDisabled();
     await expect(redoBtn).toBeEnabled();
 
     // Redo
     await redoBtn.click();
+    await openToolMenu(host);
     await expect(undoBtn).toBeEnabled();
     await expect(redoBtn).toBeDisabled();
 
@@ -226,14 +234,17 @@ test.describe('Undo/Redo', () => {
     await canvas.dispatchEvent('mouseup', {});
 
     // Clear
-    await host.getByRole('button', { name: 'Ryd canvas' }).click();
+    await openToolMenu(host);
+    await clearButton(host).click();
 
     // Undo should still be available (clear is undoable)
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
+    await openToolMenu(host);
     await expect(undoBtn).toBeEnabled();
 
     // Undo the clear
     await undoBtn.click();
+    await openToolMenu(host);
     await expect(undoBtn).toBeEnabled(); // Still has the stroke to undo
 
     await ctx1.close();

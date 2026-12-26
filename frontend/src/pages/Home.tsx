@@ -4,7 +4,11 @@ import { createRoom, joinRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
 import DrawingCarousel from '../components/DrawingCarousel';
+import AdBanner from '../components/AdBanner';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { MetaTags } from '../components/MetaTags';
+import { metaPresets } from '../config/metaPresets';
+import { analytics } from '../utils/analytics';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -15,6 +19,9 @@ export default function Home() {
   const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || '');
   const [loading, setLoading] = useState(false);
   const [showHow, setShowHow] = useState(false);
+  const [isPublic, setIsPublic] = useState(false);
+  const [minPlayers, setMinPlayers] = useState(3);
+  const [maxPlayers, setMaxPlayers] = useState(8);
   const modalRef = useFocusTrap(showHow);
 
   // Handle Escape key to close modal
@@ -32,10 +39,11 @@ export default function Home() {
     if (!name.trim()) return;
     setLoading(true);
     try {
-      const res = await createRoom(name.trim());
+      const res = await createRoom(name.trim(), isPublic, minPlayers, maxPlayers);
       setPlayer(res.playerId);
       setRoom(res.roomId, res.roomCode);
       setHostId(res.playerId);
+      analytics.rumOprettet();
       navigate('/lobby');
     } catch (e: unknown) {
       addToast((e instanceof Error && e.message) || 'Noget gik galt.', 'error');
@@ -52,6 +60,7 @@ export default function Home() {
       setPlayer(res.playerId);
       setRoom(res.roomId, joinCode.trim().toUpperCase());
       setHostId('');
+      analytics.rumTiltrådt();
       navigate('/lobby');
     } catch (e: unknown) {
       addToast((e instanceof Error && e.message) || 'Rummet blev ikke fundet. Tjek koden og prøv igen.', 'error');
@@ -61,8 +70,10 @@ export default function Home() {
   };
 
   return (
-    <div className="clay-bg flex flex-col items-center justify-center p-4 max-[359px]:pt-16 min-h-screen">
-      <h1 className="font-heading text-4xl sm:text-5xl font-bold mb-2 text-warm-dark text-center px-2">
+    <>
+      <MetaTags {...metaPresets.home} />
+      <div className="clay-bg flex flex-col items-center justify-center p-4 max-[359px]:pt-16 min-h-screen">
+        <h1 className="font-heading text-4xl sm:text-5xl font-bold mb-2 text-warm-dark text-center px-2">
         Hvad sker der egentlig?
       </h1>
       <p className="text-warm-mid mb-2 text-base sm:text-lg font-medium text-center">Tegn, gæt og grin sammen</p>
@@ -97,6 +108,63 @@ export default function Home() {
               Opret spil
             </button>
 
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPublic}
+                onClick={() => setIsPublic(!isPublic)}
+                className="flex items-center gap-2.5 cursor-pointer min-h-[44px] group"
+              >
+                <span className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 transition-colors duration-200 ${isPublic ? 'bg-coral border-coral-dark' : 'bg-warm-border border-warm-border-dark'}`}>
+                  <span className={`pointer-events-none inline-block h-4.5 w-4.5 rounded-full bg-white shadow-sm transition-transform duration-200 translate-y-[1px] ${isPublic ? 'translate-x-[21px]' : 'translate-x-[2px]'}`} />
+                </span>
+                <span className="text-sm text-warm-mid group-hover:text-warm-dark transition-colors">Offentligt spil</span>
+              </button>
+
+              {isPublic && (
+                <div className="flex items-center gap-2 text-sm text-warm-mid">
+                  <label htmlFor="minPlayers" className="sr-only">Min spillere</label>
+                  <input
+                    id="minPlayers"
+                    type="number"
+                    min="2"
+                    max={maxPlayers}
+                    value={minPlayers}
+                    onChange={(e) => setMinPlayers(parseInt(e.target.value) || 2)}
+                    className="clay-input w-14 px-2 py-1 text-sm text-center"
+                    aria-label="Min spillere"
+                  />
+                  <span>–</span>
+                  <label htmlFor="maxPlayers" className="sr-only">Max spillere</label>
+                  <input
+                    id="maxPlayers"
+                    type="number"
+                    min={minPlayers}
+                    max="12"
+                    value={maxPlayers}
+                    onChange={(e) => setMaxPlayers(parseInt(e.target.value) || 8)}
+                    className="clay-input w-14 px-2 py-1 text-sm text-center"
+                    aria-label="Max spillere"
+                  />
+                  <span className="text-xs">spillere</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 my-4">
+              <hr className="flex-1 border-warm-border" />
+              <span className="text-warm-mid text-sm font-medium">eller</span>
+              <hr className="flex-1 border-warm-border" />
+            </div>
+
+            <button
+              onClick={() => navigate('/find-spil')}
+              className="clay-btn clay-btn-secondary w-full py-3 text-lg min-h-[48px]"
+            >
+              Find spil
+            </button>
+
             <div className="flex items-center gap-3 my-4">
               <hr className="flex-1 border-warm-border" />
               <span className="text-warm-mid text-sm font-medium">eller</span>
@@ -124,6 +192,8 @@ export default function Home() {
         >
           Deltag i spil
         </button>
+
+        <AdBanner />
       </div>
 
       {showHow && (
@@ -166,6 +236,7 @@ export default function Home() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
