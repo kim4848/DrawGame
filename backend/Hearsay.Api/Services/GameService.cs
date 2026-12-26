@@ -196,22 +196,14 @@ public class GameService
                             SubmittedAt = DateTime.UtcNow
                         };
                         await _db.AddChainEntry(entry);
-                        submittedCount++;
                     }
 
                     // Check if round should advance after auto-submits
+                    submittedCount = await _db.CountEntriesForRound(roomId, currentRound);
                     if (submittedCount >= room.NumPlayers)
                     {
-                        int nextRound = currentRound + 1;
-                        if (nextRound > room.NumPlayers)
-                        {
-                            await _db.UpdateRoomStatus(roomId, "REVEAL");
-                            room = (await _db.GetRoomById(roomId))!;
-                        }
-                        else
-                        {
-                            await _db.AdvanceRound(roomId);
-                        }
+                        await _db.CompleteRound(roomId, currentRound, isLastRound: currentRound >= room.NumPlayers);
+                        room = (await _db.GetRoomById(roomId))!;
                         allSubmitted = true;
                     }
                 }
@@ -268,22 +260,13 @@ public class GameService
             SubmittedAt = DateTime.UtcNow
         };
 
-        await _db.AddChainEntry(entry);
+        if (!await _db.AddChainEntry(entry))
+            return false;
 
         // Check if all players submitted
         int submittedCount = await _db.CountEntriesForRound(roomId, round);
         if (submittedCount >= room.NumPlayers)
-        {
-            int nextRound = round + 1;
-            if (nextRound > room.NumPlayers)
-            {
-                await _db.UpdateRoomStatus(roomId, "REVEAL");
-            }
-            else
-            {
-                await _db.AdvanceRound(roomId);
-            }
-        }
+            await _db.CompleteRound(roomId, round, isLastRound: round >= room.NumPlayers);
 
         return true;
     }

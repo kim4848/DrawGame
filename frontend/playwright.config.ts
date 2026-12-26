@@ -7,6 +7,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:8084',
     headless: true,
+    trace: 'retain-on-failure',
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
@@ -16,7 +17,7 @@ export default defineConfig({
       command: 'cd ../backend/Hearsay.Api && dotnet run --urls http://localhost:5050',
       url: 'http://localhost:5050/health',
       reuseExistingServer: true,
-      timeout: 30000,
+      timeout: 120000,
     },
     {
       command: 'npx vite --port 8084 --strictPort',

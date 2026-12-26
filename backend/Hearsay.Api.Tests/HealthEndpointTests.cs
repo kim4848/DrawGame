@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Hearsay.Api.Tests;
@@ -23,6 +25,25 @@ public class HealthEndpointTests : IClassFixture<TestWebApplicationFactory>
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task GetHealth_WhenStorageIsUnavailable_ReturnsServiceUnavailable()
+    {
+        // Arrange
+        var storagePath = Path.Combine(Path.GetTempPath(), $"hearsay-test-{Guid.NewGuid():N}");
+        using var factory = new TestWebApplicationFactory().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) =>
+                config.AddInMemoryCollection(new Dictionary<string, string?> { ["LOCAL_BLOB_PATH"] = storagePath })));
+        var client = factory.CreateClient();
+        (await client.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Act
+        Directory.Delete(storagePath);
+        var response = await client.GetAsync("/health");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ services:
       - AZURE_BLOB_CONNECTION_STRING=${AZURE_BLOB_CONNECTION_STRING}
       - AZURE_BLOB_CONTAINER=hearsay
       - DB_PATH=/data/hearsay.duckdb
-      - ALLOWED_ORIGINS=https://apps.kjsoft.dk
+      - ALLOWED_ORIGINS=https://draw.apps.kjsoft.dk
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ISSUER=hearsay-api
       - JWT_AUDIENCE=hearsay-app
@@ -16,7 +16,7 @@ services:
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
       - STRIPE_PRICE_ID=${STRIPE_PRICE_ID}
       - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
-      - VITE_PUBLIC_SITE_URL=${VITE_PUBLIC_SITE_URL:-https://apps.kjsoft.dk}
+      - VITE_PUBLIC_SITE_URL=${VITE_PUBLIC_SITE_URL:-https://draw.apps.kjsoft.dk}
     volumes:
       - ./data:/data
     ports:

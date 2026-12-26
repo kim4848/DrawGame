@@ -35,7 +35,7 @@ npx playwright test -g "create room and see room code"
 
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
-There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, and both Docker builds; it does not run the Playwright tests.
+There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests, and both Docker builds. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
 ## Architecture
 
@@ -49,7 +49,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 - **State machine:** LOBBY → ACTIVE → REVEAL → DONE. Pages navigate between `/lobby`, `/play` and `/reveal` by reacting to the polled `roomStatus`, not to the response of their own actions.
 - **Rounds:** N players play N + 1 rounds (0..N). Round 0 is `WORD`, odd rounds are `DRAW`, even rounds are `GUESS`.
 - **Round assignment:** In rounds 0 and 1 a player works on their own chain (writes a word, then draws it). From round 2, player index `i` works on the chain owned by player `(i + R - 1) % N`. Player order is `joined_at`. The formula appears twice in `GameService.GetPollData` (assignment and auto-submit); keep them in sync.
-- **Round advancement** happens in two places: `GameService.Submit`, and `GetPollData`, which auto-submits placeholder entries for inactive players (not seen for 30s) once the round timer + 5s has passed. So `GET .../poll` can write state; there is no background job.
+- **Round advancement** happens in two places: `GameService.Submit`, and `GetPollData`, which auto-submits placeholder entries for inactive players (not seen for 30s) once the round timer + 5s has passed. So `GET .../poll` can write state; there is no background job. Both can run concurrently, so always advance through `DuckDbService.CompleteRound`, which only moves on from the given round once.
 - **Placeholder content:** `(intet ord)`, `(tom tegning)` and `(intet gæt)` are stored as entry content. `GetSasUrl` returns null for anything that is not a drawing, so a `DRAW` entry's `content` can be null in API responses and the UI must handle it.
 - **Drawing upload is two-step:** `POST /api/drawings/upload` returns a blob URL, then `POST /api/rooms/{id}/submit` records it as the entry's content. Stored URLs are private; pass them through `BlobStorageService.GetSasUrl` before returning them to clients.
 - **Timers** are per room, chosen by the host in the lobby and sent with `/start` (defaults 90s draw / 30s guess; `WORD` uses the guess timer). The client submits on expiry.
@@ -108,7 +108,7 @@ POST   /api/rooms/{id}/done          — Host ends the reveal
 POST   /api/drawings/upload          — Upload drawing PNG (max 5 MB)
 GET    /api/drawings/gallery         — Random earlier drawings
 GET    /api/drawings/{path}          — Serves drawings when using local storage
-GET    /health                       — Always 200; status is "healthy" or "degraded"
+GET    /health                       — 200 "healthy", or 503 "degraded" if DuckDB or blob storage is down
 ```
 
 ## Environment Variables
@@ -135,7 +135,7 @@ The frontend's `VITE_*` values (the last two) are baked in at build time as Dock
 
 ## Deployment
 
-`.github/workflows/deploy.yml` deploys over SSH with Docker Compose. It runs on every push to `main`, independently of whether CI passes, or manually (type "deploy" to confirm). **Pushing to `main` deploys to production.** See `DEPLOYMENT.md`.
+`.github/workflows/deploy.yml` deploys over SSH with Docker Compose. It runs on every push to `main`, or manually (type "deploy" to confirm), and deploys only if all CI jobs pass. **Pushing to `main` deploys to production.** See `DEPLOYMENT.md`.
 
 ## Other Documentation
 

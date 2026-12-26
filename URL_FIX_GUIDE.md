@@ -1,7 +1,7 @@
 # URL Configuration Fix Guide
 
 ## Problem
-The application is displaying a malformed URL "iraw.apps.kjserf.dk" instead of the correct domain "apps.kjsoft.dk" in share links.
+The application is displaying a malformed URL "iraw.apps.kjserf.dk" instead of the correct domain "draw.apps.kjsoft.dk" in share links.
 
 ## Root Cause
 Share links use `window.location.origin`, which reflects the URL the browser used to access the site. The malformed URL indicates:
@@ -16,10 +16,10 @@ Share links use `window.location.origin`, which reflects the URL the browser use
 Add this to your production server's `.env` file:
 
 ```bash
-VITE_PUBLIC_SITE_URL=https://apps.kjsoft.dk
+VITE_PUBLIC_SITE_URL=https://draw.apps.kjsoft.dk
 ```
 
-**Important:** The correct domain is `apps.kjsoft.dk` (not `kjserf.dk`)
+**Important:** The correct domain is `draw.apps.kjsoft.dk` (not `kjserf.dk`)
 
 ### 2. Rebuild and Redeploy
 
@@ -35,14 +35,14 @@ docker compose up --build -d
 
 1. Access the application
 2. Create or join a room
-3. Check the share link - it should show `https://apps.kjsoft.dk/join/XXXX`
+3. Check the share link - it should show `https://draw.apps.kjsoft.dk/join/XXXX`
 
 ### 4. Fix Server Configuration (Recommended)
 
 Check and correct these configurations:
 
 #### Cosmos Server Configuration
-- Verify the domain/hostname is set to `apps.kjsoft.dk`
+- Verify the domain/hostname is set to `draw.apps.kjsoft.dk`
 - Check for typos in domain configuration
 - Ensure SSL certificate matches the correct domain
 
@@ -53,7 +53,7 @@ Check and correct these configurations:
 #### CORS Configuration
 The backend's `ALLOWED_ORIGINS` should match:
 ```bash
-ALLOWED_ORIGINS=https://apps.kjsoft.dk
+ALLOWED_ORIGINS=https://draw.apps.kjsoft.dk
 ```
 
 ### 5. Validation
@@ -80,13 +80,13 @@ This will check for:
 
 | Environment Variable | Correct Value |
 |---|---|
-| `VITE_PUBLIC_SITE_URL` | `https://apps.kjsoft.dk` |
-| `ALLOWED_ORIGINS` | `https://apps.kjsoft.dk` |
+| `VITE_PUBLIC_SITE_URL` | `https://draw.apps.kjsoft.dk` |
+| `ALLOWED_ORIGINS` | `https://draw.apps.kjsoft.dk` |
 
 ## Need Help?
 
 If the issue persists after these fixes:
 1. Check Cosmos Server logs for proxy errors
-2. Verify DNS propagation: `dig apps.kjsoft.dk`
+2. Verify DNS propagation: `dig draw.apps.kjsoft.dk`
 3. Test direct access to backend: `curl http://localhost:5000/health`
 4. Review nginx logs in the frontend container
