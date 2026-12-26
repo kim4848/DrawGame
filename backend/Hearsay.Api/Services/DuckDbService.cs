@@ -158,6 +158,12 @@ public class DuckDbService : IDisposable
                 CREATE INDEX IF NOT EXISTS idx_rooms_public_status ON rooms(is_public, status);
             ";
             await idxCmd.ExecuteNonQueryAsync();
+
+            // DuckDB cannot replay the migrations above from its log, so a killed process would leave
+            // a database that cannot be opened. A checkpoint writes them to the database file.
+            using var checkpointCmd = _connection.CreateCommand();
+            checkpointCmd.CommandText = "CHECKPOINT";
+            await checkpointCmd.ExecuteNonQueryAsync();
         }
         finally
         {
