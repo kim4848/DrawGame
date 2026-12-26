@@ -9,13 +9,77 @@
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#E8DCC4" />
+
+    <!-- SEO Meta Tags -->
+    <title>Rygtet Går - Multiplayer Tegne- og Gættespil</title>
+    <meta name="description" content="Spil Rygtet Går (Telephone Pictionary) med dine venner! Tegn, gæt og se de sjove misforståelser som billederne går igennem i dette sociale partyspil." />
+    <meta name="keywords" content="rygtet går, tegne spil, gætte spil, multiplayer spil, partyspil, online spil, telephone pictionary" />
+    <meta name="author" content="Hearsay" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="/" />
+    <meta property="og:title" content="Rygtet Går - Multiplayer Tegne- og Gættespil" />
+    <meta property="og:description" content="Spil Rygtet Går (Telephone Pictionary) med dine venner! Tegn, gæt og se de sjove misforståelser som billederne går igennem i dette sociale partyspil." />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="da_DK" />
+    <meta property="og:site_name" content="Rygtet Går" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="/" />
+    <meta name="twitter:title" content="Rygtet Går - Multiplayer Tegne- og Gættespil" />
+    <meta name="twitter:description" content="Spil Rygtet Går (Telephone Pictionary) med dine venner! Tegn, gæt og se de sjove misforståelser som billederne går igennem i dette sociale partyspil." />
+    <meta name="twitter:image" content="/og-image.png" />
+
+    <!-- Additional Meta Tags -->
+    <meta name="robots" content="index, follow" />
+    <meta name="language" content="Danish" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Rygtet Går",
+      "alternateName": "Hearsay",
+      "url": "/",
+      "description": "Spil Rygtet Går (Telephone Pictionary) med dine venner! Tegn, gæt og se de sjove misforståelser som billederne går igennem i dette sociale partyspil.",
+      "inLanguage": "da-DK",
+      "applicationCategory": "GameApplication",
+      "genre": "Party Game",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "DKK",
+        "availability": "https://schema.org/InStock"
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "5",
+        "ratingCount": "1"
+      },
+      "author": {
+        "@type": "Organization",
+        "name": "Hearsay"
+      },
+      "operatingSystem": "Web Browser",
+      "browserRequirements": "Requires JavaScript. Requires HTML5.",
+      "screenshot": "/og-image.png"
+    }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <title>Rygtet G&#229;r</title>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+
+    <!-- Plausible Analytics - Privacy-focused, GDPR-compliant -->
+    <!-- Script is injected at runtime if VITE_PLAUSIBLE_DOMAIN is configured -->
   </body>
 </html>

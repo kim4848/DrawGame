@@ -5,6 +5,7 @@ import SubscriptionStatus from '../components/SubscriptionStatus';
 import PremiumBadge from '../components/PremiumBadge';
 import PremiumFeatureLock from '../components/PremiumFeatureLock';
 import PremiumUpsellModal from '../components/PremiumUpsellModal';
+import { analytics } from '../utils/analytics';
 import '../styles/Premium.css';
 
 export default function Premium() {
@@ -25,6 +26,7 @@ export default function Premium() {
   };
 
   const handleUpgradeFlow = () => {
+    analytics.opgradérKlik('premium_page');
     navigate('/premium/upgrade');
   };
 

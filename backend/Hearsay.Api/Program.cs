@@ -9,12 +9,29 @@ var builder = WebApplication.CreateBuilder(args);
 // Add environment variables as configuration
 builder.Configuration.AddEnvironmentVariables();
 
+// Configure Sentry for error tracking (optional)
+var sentryDsn = builder.Configuration["SENTRY_DSN"];
+if (!string.IsNullOrEmpty(sentryDsn))
+{
+    builder.WebHost.UseSentry(options =>
+    {
+        options.Dsn = sentryDsn;
+        options.Environment = builder.Environment.EnvironmentName;
+        options.TracesSampleRate = 1.0; // Capture 100% of transactions for performance monitoring
+        options.SendDefaultPii = false; // Don't send personally identifiable information
+        options.AttachStacktrace = true;
+        options.MinimumBreadcrumbLevel = LogLevel.Information;
+        options.MinimumEventLevel = LogLevel.Warning;
+    });
+}
+
 // Services
 builder.Services.AddSingleton<DuckDbService>();
 builder.Services.AddSingleton<BlobStorageService>();
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<PaymentService>();
 builder.Services.AddSingleton<WordPackService>();
+builder.Services.AddSingleton<OgImageService>();
 builder.Services.AddScoped<GameService>();
 
 // JWT Authentication
@@ -79,8 +96,12 @@ app.MapPaymentEndpoints();
 app.MapWordPackEndpoints();
 app.MapRoomEndpoints();
 app.MapDrawingEndpoints();
-app.MapGet("/health", async (DuckDbService duckDb, BlobStorageService blobStorage) =>
+app.MapOgImageEndpoints();
+app.MapSitemapEndpoints();
+app.MapGet("/health", async (DuckDbService duckDb, BlobStorageService blobStorage, ILogger<Program> logger) =>
 {
+    logger.LogDebug("Health check requested");
+
     var (duckDbHealthy, duckDbMessage) = await duckDb.CheckHealthAsync();
     var (blobHealthy, blobMessage) = await blobStorage.CheckHealthAsync();
 
@@ -91,6 +112,8 @@ app.MapGet("/health", async (DuckDbService duckDb, BlobStorageService blobStorag
     };
 
     var overallStatus = duckDbHealthy && blobHealthy ? "healthy" : "degraded";
+    logger.LogInformation("Health check result: {Status}", overallStatus);
+
     return Results.Ok(new Hearsay.Api.Models.HealthCheckResponse(overallStatus, components));
 });
 

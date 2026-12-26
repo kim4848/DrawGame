@@ -122,6 +122,17 @@ public class DuckDbService : IDisposable
             ";
             await cmd.ExecuteNonQueryAsync();
 
+            // Drop indexes before migrations (DuckDB cannot ALTER TABLE with dependent indexes)
+            using var dropIdxCmd = _connection.CreateCommand();
+            dropIdxCmd.CommandText = @"
+                DROP INDEX IF EXISTS idx_players_room_id;
+                DROP INDEX IF EXISTS idx_chains_room_id;
+                DROP INDEX IF EXISTS idx_chain_entries_chain_round;
+                DROP INDEX IF EXISTS idx_chain_entries_player;
+                DROP INDEX IF EXISTS idx_rooms_public_status;
+            ";
+            await dropIdxCmd.ExecuteNonQueryAsync();
+
             // Migrations: add columns if missing (existing databases)
             using var migCmd = _connection.CreateCommand();
             migCmd.CommandText = @"
@@ -130,17 +141,21 @@ public class DuckDbService : IDisposable
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS guess_timer INTEGER DEFAULT 30;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS next_room_code VARCHAR;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS word_pack_id VARCHAR;
+                ALTER TABLE rooms ADD COLUMN IF NOT EXISTS is_public BOOLEAN DEFAULT FALSE;
+                ALTER TABLE rooms ADD COLUMN IF NOT EXISTS min_players INTEGER;
+                ALTER TABLE rooms ADD COLUMN IF NOT EXISTS max_players INTEGER;
                 ALTER TABLE players ADD COLUMN IF NOT EXISTS user_id VARCHAR;
             ";
             await migCmd.ExecuteNonQueryAsync();
 
-            // Performance indexes for polling queries
+            // Recreate performance indexes
             using var idxCmd = _connection.CreateCommand();
             idxCmd.CommandText = @"
                 CREATE INDEX IF NOT EXISTS idx_players_room_id ON players(room_id);
                 CREATE INDEX IF NOT EXISTS idx_chains_room_id ON chains(room_id);
                 CREATE INDEX IF NOT EXISTS idx_chain_entries_chain_round ON chain_entries(chain_id, round_number);
                 CREATE INDEX IF NOT EXISTS idx_chain_entries_player ON chain_entries(player_id);
+                CREATE INDEX IF NOT EXISTS idx_rooms_public_status ON rooms(is_public, status);
             ";
             await idxCmd.ExecuteNonQueryAsync();
         }
@@ -158,13 +173,18 @@ public class DuckDbService : IDisposable
         try
         {
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "INSERT INTO rooms (id, code, host_id, status, num_players, created_at) VALUES ($id, $code, $host_id, $status, $num_players, $created_at)";
+            cmd.CommandText = @"INSERT INTO rooms
+                (id, code, host_id, status, num_players, created_at, is_public, min_players, max_players)
+                VALUES ($id, $code, $host_id, $status, $num_players, $created_at, $is_public, $min_players, $max_players)";
             cmd.Parameters.Add(new DuckDBParameter("id", room.Id));
             cmd.Parameters.Add(new DuckDBParameter("code", room.Code));
             cmd.Parameters.Add(new DuckDBParameter("host_id", room.HostId));
             cmd.Parameters.Add(new DuckDBParameter("status", room.Status));
             cmd.Parameters.Add(new DuckDBParameter("num_players", room.NumPlayers));
             cmd.Parameters.Add(new DuckDBParameter("created_at", room.CreatedAt));
+            cmd.Parameters.Add(new DuckDBParameter("is_public", room.IsPublic));
+            cmd.Parameters.Add(new DuckDBParameter("min_players", room.MinPlayers.HasValue ? room.MinPlayers.Value : DBNull.Value));
+            cmd.Parameters.Add(new DuckDBParameter("max_players", room.MaxPlayers.HasValue ? room.MaxPlayers.Value : DBNull.Value));
             await cmd.ExecuteNonQueryAsync();
         }
         finally
@@ -176,7 +196,7 @@ public class DuckDbService : IDisposable
     public async Task<Room?> GetRoomByCode(string code)
     {
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id FROM rooms WHERE code = $code";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE code = $code";
         cmd.Parameters.Add(new DuckDBParameter("code", code));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -193,7 +213,10 @@ public class DuckDbService : IDisposable
                 DrawTimer = reader.IsDBNull(7) ? 90 : reader.GetInt32(7),
                 GuessTimer = reader.IsDBNull(8) ? 30 : reader.GetInt32(8),
                 NextRoomCode = reader.IsDBNull(9) ? null : reader.GetString(9),
-                WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10)
+                WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
+                IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
+                MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
             };
         }
         return null;
@@ -207,7 +230,7 @@ public class DuckDbService : IDisposable
             return cached;
 
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id FROM rooms WHERE id = $id";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE id = $id";
         cmd.Parameters.Add(new DuckDBParameter("id", id));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -224,12 +247,45 @@ public class DuckDbService : IDisposable
                 DrawTimer = reader.IsDBNull(7) ? 90 : reader.GetInt32(7),
                 GuessTimer = reader.IsDBNull(8) ? 30 : reader.GetInt32(8),
                 NextRoomCode = reader.IsDBNull(9) ? null : reader.GetString(9),
-                WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10)
+                WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
+                IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
+                MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
             };
             _cache.Set(cacheKey, room, TimeSpan.FromSeconds(2));
             return room;
         }
         return null;
+    }
+
+    public async Task<List<PublicRoomDto>> GetPublicRooms()
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = @"
+            SELECT r.code, p.name as host_name,
+                   (SELECT COUNT(*) FROM players WHERE room_id = r.id) as current_players,
+                   r.min_players, r.max_players, r.status
+            FROM rooms r
+            JOIN players p ON r.host_id = p.id
+            WHERE r.is_public = true
+              AND r.status = 'LOBBY'
+              AND (r.max_players IS NULL OR (SELECT COUNT(*) FROM players WHERE room_id = r.id) < r.max_players)
+            ORDER BY r.created_at DESC";
+
+        var rooms = new List<PublicRoomDto>();
+        using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rooms.Add(new PublicRoomDto(
+                RoomCode: reader.GetString(0),
+                HostName: reader.GetString(1),
+                CurrentPlayers: reader.GetInt32(2),
+                MinPlayers: reader.IsDBNull(3) ? 2 : reader.GetInt32(3),
+                MaxPlayers: reader.IsDBNull(4) ? 8 : reader.GetInt32(4),
+                Status: reader.GetString(5)
+            ));
+        }
+        return rooms;
     }
 
     public async Task UpdateRoomStatus(string id, string status)

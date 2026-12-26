@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { createCheckout } from '../api';
+import { analytics } from '../utils/analytics';
 import '../styles/StripeCheckoutForm.css';
 
 interface StripeCheckoutFormProps {
@@ -18,6 +19,8 @@ export default function StripeCheckoutForm({ onCancel }: StripeCheckoutFormProps
 
     try {
       const { url } = await createCheckout();
+      // Track subscription intent (proceeding to Stripe checkout)
+      analytics.abonnementOprettet('premium_29dkk');
       // Redirect to Stripe Checkout
       window.location.href = url;
     } catch (err) {

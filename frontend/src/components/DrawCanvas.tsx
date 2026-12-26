@@ -295,36 +295,44 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
         </div>
 
         {/* Bottom row: Color palette */}
-        <div className="flex items-center justify-center gap-1">
-          {COLORS.map((c) => (
-            <button
-              key={c}
-              onClick={() => { setColor(c); setTool('pen'); setShowColorPicker(false); }}
-              className={`w-8 h-8 p-2 rounded-full border-3 transition-transform ${
-                color === c && tool === 'pen' && !showColorPicker
-                  ? 'border-warm-dark scale-110'
-                  : 'border-warm-border'
-              }`}
-              style={{ backgroundColor: c, minWidth: '44px', minHeight: '44px' }}
-              aria-label={`Vælg farve ${c}`}
-            />
-          ))}
-          <div className="relative" ref={colorPickerRef}>
-            <button
-              onClick={() => setShowColorPicker(!showColorPicker)}
-              className={`w-8 h-8 p-2 rounded-full border-3 ${
-                !COLORS.includes(color) && tool === 'pen'
-                  ? 'border-warm-dark scale-110'
-                  : 'border-warm-border'
-              }`}
-              style={{
-                background: 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)',
-                minWidth: '44px',
-                minHeight: '44px'
-              }}
-              title="Vælg farve"
-              aria-label="Vælg tilpasset farve"
-            />
+        <div className="relative w-full">
+          {/* Scroll container with gradient indicators on mobile */}
+          <div
+            className="overflow-x-auto md:overflow-x-visible w-full scrollbar-hide"
+            style={{
+              WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'none',
+              msOverflowStyle: 'none'
+            }}
+          >
+            <div className="flex items-center md:justify-center gap-1 min-w-min py-1 px-1">
+              {COLORS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => { setColor(c); setTool('pen'); setShowColorPicker(false); }}
+                  className={`w-11 h-11 rounded-full border-3 transition-transform shrink-0 ${
+                    color === c && tool === 'pen' && !showColorPicker
+                      ? 'border-warm-dark scale-110'
+                      : 'border-warm-border'
+                  }`}
+                  style={{ backgroundColor: c }}
+                  aria-label={`Vælg farve ${c}`}
+                />
+              ))}
+              <div className="relative shrink-0" ref={colorPickerRef}>
+              <button
+                onClick={() => setShowColorPicker(!showColorPicker)}
+                className={`w-11 h-11 rounded-full border-3 ${
+                  !COLORS.includes(color) && tool === 'pen'
+                    ? 'border-warm-dark scale-110'
+                    : 'border-warm-border'
+                }`}
+                style={{
+                  background: 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)'
+                }}
+                title="Vælg farve"
+                aria-label="Vælg tilpasset farve"
+              />
             {showColorPicker && (
               <div className="fixed md:absolute top-1/2 md:top-12 left-1/2 -translate-x-1/2 md:-translate-x-0 -translate-y-1/2 md:-translate-y-0 z-50 clay-card p-4 flex flex-col gap-2 items-center"
                    data-testid="color-picker-dropdown">
@@ -378,6 +386,8 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
                 </div>
               </div>
             )}
+            </div>
+          </div>
           </div>
         </div>
       </div>

@@ -14,7 +14,7 @@ public class GameService
         _blob = blob;
     }
 
-    public async Task<(Room Room, Player Player)> CreateRoom(string hostName)
+    public async Task<(Room Room, Player Player)> CreateRoom(string hostName, bool isPublic = false, int? minPlayers = null, int? maxPlayers = null)
     {
         var roomId = Guid.NewGuid().ToString("N");
         var playerId = Guid.NewGuid().ToString("N");
@@ -27,7 +27,10 @@ public class GameService
             HostId = playerId,
             Status = "LOBBY",
             NumPlayers = 0,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            IsPublic = isPublic,
+            MinPlayers = minPlayers,
+            MaxPlayers = maxPlayers
         };
 
         var player = new Player
@@ -50,6 +53,14 @@ public class GameService
         var room = await _db.GetRoomByCode(code);
         if (room == null || room.Status != "LOBBY")
             return null;
+
+        // Check max capacity
+        if (room.MaxPlayers.HasValue)
+        {
+            var currentPlayers = await _db.GetPlayersByRoom(room.Id);
+            if (currentPlayers.Count >= room.MaxPlayers.Value)
+                return null;
+        }
 
         var playerId = Guid.NewGuid().ToString("N");
         var player = new Player
@@ -243,7 +254,10 @@ public class GameService
             room.DrawTimer,
             room.GuessTimer,
             room.NextRoomCode,
-            room.WordPackId
+            room.WordPackId,
+            players.Count,
+            room.MinPlayers,
+            room.MaxPlayers
         );
     }
 

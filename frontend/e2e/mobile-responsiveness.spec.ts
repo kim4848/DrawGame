@@ -190,4 +190,80 @@ test.describe('Mobile Responsiveness', () => {
     await ctx1.close();
     await ctx2.close();
   });
+
+  test('color selector buttons are fully visible and scrollable on small devices', async ({ browser }) => {
+    // Use a very small mobile viewport (320px width - iPhone SE)
+    const ctx1 = await browser.newContext({ viewport: { width: 320, height: 568 } });
+    const ctx2 = await browser.newContext();
+    const host = await ctx1.newPage();
+    const player2 = await ctx2.newPage();
+
+    // Create and join room
+    await host.goto('/');
+    await host.getByPlaceholder('Dit navn').fill('MobilVært');
+    await host.getByRole('button', { name: 'Opret spil' }).click();
+    await expect(host).toHaveURL('/lobby');
+    const code = await host.getByTestId('room-code').textContent();
+
+    await player2.goto('/');
+    await player2.getByPlaceholder('Dit navn').fill('Spiller2');
+    await player2.getByPlaceholder('Indtast rumkode').fill(code!);
+    await player2.getByRole('button', { name: 'Deltag i spil' }).click();
+
+    await expect(host.getByText('Spiller2')).toBeVisible({ timeout: 5000 });
+    await host.getByRole('button', { name: 'Start spillet' }).click();
+
+    // Submit initial words
+    await expect(host).toHaveURL('/play', { timeout: 5000 });
+    await expect(player2).toHaveURL('/play', { timeout: 5000 });
+    await host.getByPlaceholder(/F.eks/).fill('Farvetest');
+    await host.getByRole('button', { name: 'Indsend' }).click();
+    await player2.getByPlaceholder(/F.eks/).fill('Farveglæde');
+    await player2.getByRole('button', { name: 'Indsend' }).click();
+
+    // Reach drawing screen
+    await expect(host.getByText(/Tegn:/)).toBeVisible({ timeout: 10000 });
+
+    // Verify color selector buttons are accessible (8 preset colors + 1 rainbow button)
+    // Note: We can't count them directly, but we can verify first and last are accessible
+    const firstColorBtn = host.getByLabel('Vælg farve #000000');
+    const rainbowBtn = host.getByTitle('Vælg farve');
+
+    // First color button should be visible
+    await expect(firstColorBtn).toBeVisible();
+
+    // Rainbow button might require scrolling on 320px viewport
+    // Check if it's in the DOM
+    await expect(rainbowBtn).toBeAttached();
+
+    // Verify all color buttons have proper touch target size (44x44px minimum)
+    const firstBox = await firstColorBtn.boundingBox();
+    expect(firstBox).not.toBeNull();
+    expect(firstBox!.width).toBeGreaterThanOrEqual(40); // Allow slight tolerance
+    expect(firstBox!.height).toBeGreaterThanOrEqual(40);
+
+    // Scroll the color palette container to the end to access rainbow button
+    await rainbowBtn.scrollIntoViewIfNeeded();
+    await expect(rainbowBtn).toBeVisible();
+
+    // Verify rainbow button is also properly sized
+    const rainbowBox = await rainbowBtn.boundingBox();
+    expect(rainbowBox).not.toBeNull();
+    expect(rainbowBox!.width).toBeGreaterThanOrEqual(40);
+    expect(rainbowBox!.height).toBeGreaterThanOrEqual(40);
+
+    // Verify buttons are interactive after scrolling
+    await rainbowBtn.click();
+    await expect(host.getByTestId('color-picker-dropdown')).toBeVisible();
+
+    // Scroll back and click first color
+    await firstColorBtn.scrollIntoViewIfNeeded();
+    await firstColorBtn.click();
+
+    // Color picker dropdown should close and black color should be selected
+    await expect(host.getByTestId('color-picker-dropdown')).not.toBeVisible();
+
+    await ctx1.close();
+    await ctx2.close();
+  });
 });

@@ -6,6 +6,7 @@ import type {
   RevealResponse,
   GalleryDrawing,
   WordPack,
+  PublicRoomDto,
 } from './types';
 import { retryWithBackoff } from './utils/network';
 
@@ -19,11 +20,16 @@ async function json<T>(res: Response): Promise<T> {
   return res.json();
 }
 
-export async function createRoom(name: string): Promise<CreateRoomResponse> {
+export async function createRoom(
+  name: string,
+  isPublic: boolean = false,
+  minPlayers: number = 3,
+  maxPlayers: number = 12
+): Promise<CreateRoomResponse> {
   const res = await fetch(`${BASE}/api/rooms`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, isPublic, minPlayers, maxPlayers }),
   });
   return json(res);
 }
@@ -294,4 +300,28 @@ export async function getRandomWordFromPack(id: string): Promise<{ word: string 
 
   const res = await fetch(`${BASE}/api/word-packs/${id}/random-word`, { headers });
   return json(res);
+}
+
+// OG Image API
+export interface GenerateOgImageRequest {
+  roomCode: string;
+  playerCount: number;
+  roundCount: number;
+}
+
+export async function generateOgImage(data: GenerateOgImageRequest): Promise<{ imageUrl: string }> {
+  const res = await fetch(`${BASE}/api/og-images/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  return json(res);
+}
+
+// Public Rooms API
+export async function getPublicRooms(): Promise<PublicRoomDto[]> {
+  const res = await fetch(`${BASE}/api/rooms/public`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.rooms ?? [];
 }

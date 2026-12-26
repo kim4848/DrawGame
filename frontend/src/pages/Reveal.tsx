@@ -1,10 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getRevealData, markDone, playAgain, joinRoom } from '../api';
+import { getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import { addToast } from '../store/toastStore';
+import AdBanner from '../components/AdBanner';
 import type { ChainRevealDto } from '../types';
+import { setGameContext } from '../config/sentry';
+import { MetaTags } from '../components/MetaTags';
+import { metaPresets } from '../config/metaPresets';
+import { analytics } from '../utils/analytics';
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -112,6 +117,7 @@ export default function Reveal() {
   const [loaded, setLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [ogImageUrl, setOgImageUrl] = useState<string | undefined>();
 
   const handleShareChain = useCallback(async () => {
     if (exporting || chainIndex >= chains.length) return;
@@ -147,13 +153,39 @@ export default function Reveal() {
     }
     // Only fetch reveal data once on mount — don't re-fetch when roomId changes (play-again)
     if (!loaded) {
-      getRevealData(roomId).then((data) => {
+      getRevealData(roomId).then(async (data) => {
         setChains(data.chains);
         setLoaded(true);
+
+        // Track game completion
+        const playerCount = data.chains.length;
+        const roundCount = data.chains[0]?.entries.length || 0;
+        analytics.spilGennemført(playerCount, roundCount);
+
+        // Generate OG image for social sharing
+        const roomCode = localStorage.getItem('myRoomCode');
+        if (roomCode) {
+          try {
+            const ogResult = await generateOgImage({ roomCode, playerCount, roundCount });
+            setOgImageUrl(ogResult.imageUrl);
+          } catch {
+            // Silently fail - use default OG image if generation fails
+          }
+        }
       }).catch(() => navigate('/'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Update Sentry game context for better error tracking
+  useEffect(() => {
+    const roomCode = localStorage.getItem('myRoomCode') ?? undefined;
+    setGameContext(
+      roomId ?? undefined,
+      roomCode,
+      playerId ?? undefined
+    );
+  }, [roomId, playerId]);
 
   // Non-host: auto-join new room when host starts play-again
   useEffect(() => {
@@ -223,6 +255,7 @@ export default function Reveal() {
           <h1 className="font-heading text-3xl font-bold mb-4 text-warm-dark">
             Spillet er slut – tak for denne gang!
           </h1>
+          <AdBanner />
           <div className="flex flex-col gap-3">
             {isHost ? (
               <>
@@ -275,8 +308,10 @@ export default function Reveal() {
   };
 
   return (
-    <div className="clay-bg flex flex-col items-center p-4">
-      <h1 className="font-heading text-3xl font-bold mb-2 text-warm-dark">Hvad skete der?</h1>
+    <>
+      <MetaTags {...metaPresets.reveal} image={ogImageUrl} />
+      <div className="clay-bg flex flex-col items-center p-4">
+        <h1 className="font-heading text-3xl font-bold mb-2 text-warm-dark">Hvad skete der?</h1>
       <p className="text-warm-mid mb-6 font-medium">
         Kæde {chainIndex + 1} af {chains.length} — startet af <strong>{chain.originPlayerName}</strong>
       </p>
@@ -322,6 +357,7 @@ export default function Reveal() {
           {hasMore ? 'Næste' : chainIndex < chains.length - 1 ? 'Næste kæde' : 'Se resultat'}
         </button>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

@@ -86,6 +86,7 @@ GET    /health                     — Health check
 | `STRIPE_SECRET_KEY` | Stripe API secret key (required for payments) |
 | `STRIPE_PRICE_ID` | Stripe Price ID for 29 DKK/month subscription |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
+| `SENTRY_DSN` | Sentry DSN for error tracking (optional) |
 | `VITE_PUBLIC_SITE_URL` | Public site URL for share links (default: `window.location.origin`) |
 
 ## Specification

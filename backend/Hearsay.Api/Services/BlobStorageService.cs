@@ -50,6 +50,24 @@ public class BlobStorageService
         return blobClient.Uri.ToString();
     }
 
+    public async Task<string> UploadOgImage(string fileName, Stream imageStream)
+    {
+        var blobPath = $"og-images/{fileName}";
+
+        if (_useLocalStorage)
+        {
+            var fullPath = Path.Combine(_localStoragePath, blobPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            using var fs = File.Create(fullPath);
+            await imageStream.CopyToAsync(fs);
+            return $"/api/og-images/{fileName}";
+        }
+
+        var blobClient = _containerClient!.GetBlobClient(blobPath);
+        await blobClient.UploadAsync(imageStream, new BlobHttpHeaders { ContentType = "image/png" });
+        return blobClient.Uri.ToString();
+    }
+
     public string GetSasUrl(string blobUrl, TimeSpan expiry)
     {
         if (_useLocalStorage)

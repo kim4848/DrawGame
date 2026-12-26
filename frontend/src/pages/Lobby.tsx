@@ -6,6 +6,11 @@ import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import WordPackSelector from '../components/WordPackSelector';
+import AdBanner from '../components/AdBanner';
+import { setGameContext } from '../config/sentry';
+import { MetaTags } from '../components/MetaTags';
+import { metaPresets } from '../config/metaPresets';
+import { analytics } from '../utils/analytics';
 
 export default function Lobby() {
   const navigate = useNavigate();
@@ -21,6 +26,15 @@ export default function Lobby() {
     if (roomStatus === 'ACTIVE') navigate('/play');
     if (roomStatus === 'REVEAL') navigate('/reveal');
   }, [roomId, playerId, roomStatus, navigate]);
+
+  // Update Sentry game context for better error tracking
+  useEffect(() => {
+    setGameContext(
+      roomId ?? undefined,
+      roomCode ?? undefined,
+      playerId ?? undefined
+    );
+  }, [roomId, roomCode, playerId]);
 
   const [copied, setCopied] = useState(false);
   const [timerPreset, setTimerPreset] = useState<'short' | 'normal' | 'long'>('normal');
@@ -61,14 +75,18 @@ export default function Lobby() {
     try {
       const t = timerConfig[timerPreset];
       await startGame(roomId, playerId, t.draw, t.guess, selectedWordPackId);
+      // Track game start with player count and round count
+      analytics.spilStartet(players.length, players.length);
     } catch (e: unknown) {
       addToast((e instanceof Error && e.message) || 'Kunne ikke starte spillet.', 'error');
     }
   };
 
   return (
-    <div className="clay-bg flex flex-col items-center justify-center p-4 min-h-screen">
-      <h1 className="font-heading text-2xl sm:text-3xl font-bold mb-2 text-warm-dark">Lobby</h1>
+    <>
+      <MetaTags {...metaPresets.lobby} />
+      <div className="clay-bg flex flex-col items-center justify-center p-4 min-h-screen">
+        <h1 className="font-heading text-2xl sm:text-3xl font-bold mb-2 text-warm-dark">Lobby</h1>
 
       <div className="mb-6 text-center">
         <p className="text-warm-mid text-sm mb-1 font-medium">Rumkode</p>
@@ -116,6 +134,8 @@ export default function Lobby() {
           ))}
         </ul>
       </div>
+
+      <AdBanner />
 
       {isHost ? (
         <div className="flex flex-col items-center gap-4 w-full max-w-sm px-2">
@@ -168,6 +188,7 @@ export default function Lobby() {
       ) : (
         <p className="text-warm-mid text-base sm:text-lg font-medium text-center px-4">Venter på at værten starter spillet...</p>
       )}
-    </div>
+      </div>
+    </>
   );
 }

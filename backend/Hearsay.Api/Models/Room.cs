@@ -13,4 +13,7 @@ public class Room
     public int GuessTimer { get; set; } = 30;
     public string? NextRoomCode { get; set; }
     public string? WordPackId { get; set; }
+    public bool IsPublic { get; set; } = false;
+    public int? MinPlayers { get; set; }
+    public int? MaxPlayers { get; set; }
 }
