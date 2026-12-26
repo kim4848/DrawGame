@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { clearButton, openToolMenu } from './helpers';
 
 test.describe('Mobile Responsiveness', () => {
   test.beforeEach(async ({ page }) => {
@@ -120,7 +121,8 @@ test.describe('Mobile Responsiveness', () => {
     await expect(host.getByText(/Tegn:/)).toBeVisible({ timeout: 10000 });
 
     // Check toolbar buttons have adequate tap target size (minimum 44x44 for iOS)
-    const clearBtn = host.getByTitle('Ryd tegning');
+    await openToolMenu(host);
+    const clearBtn = clearButton(host);
     const rainbowBtn = host.getByTitle('Vælg farve');
 
     await expect(clearBtn).toBeVisible();

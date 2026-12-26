@@ -1,4 +1,18 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// Tests run in parallel against the same database, so each one only looks at its own room
+
+async function createRoom(page: Page, { isPublic = true, maxPlayers }: { isPublic?: boolean; maxPlayers?: number } = {}) {
+  await page.goto('/');
+  await page.getByPlaceholder('Dit navn').fill('Vært');
+  if (isPublic) await page.getByRole('switch', { name: 'Offentligt spil' }).check();
+  if (maxPlayers) await page.getByLabel('Max spillere').fill(String(maxPlayers));
+  await page.getByRole('button', { name: 'Opret spil' }).click();
+  await expect(page).toHaveURL('/lobby');
+  return (await page.getByTestId('room-code').textContent())!;
+}
+
+const roomCard = (page: Page, roomCode: string) => page.locator('.clay-card').filter({ hasText: roomCode });
 
 test.describe('Public Lobby', () => {
   test.beforeEach(async ({ page }) => {
@@ -6,11 +20,10 @@ test.describe('Public Lobby', () => {
   });
 
   test('displays empty state when no public games available', async ({ page }) => {
-    // Navigate to public lobby
+    await page.route('**/api/rooms/public', route => route.fulfill({ json: { rooms: [] } }));
     await page.click('text=Find spil');
     await expect(page).toHaveURL('/find-spil');
 
-    // Should show empty state message
     await expect(page.getByText('Ingen offentlige spil')).toBeVisible();
     await expect(page.getByText('Opret et offentligt spil')).toBeVisible();
   });
@@ -18,56 +31,38 @@ test.describe('Public Lobby', () => {
   test('displays list of available public games', async ({ browser }) => {
     const host = await browser.newPage();
     const player = await browser.newPage();
+    const roomCode = await createRoom(host);
 
-    // Host creates a public game
-    await host.goto('/');
-    await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
-    await host.getByRole('button', { name: 'Opret spil' }).click();
-    await expect(host).toHaveURL('/lobby');
-
-    // Get room code
-    const roomCode = await host.getByTestId('room-code').textContent();
-
-    // Player navigates to public lobby
     await player.goto('/find-spil');
+    const card = roomCard(player, roomCode);
+    await expect(card.getByText('Vært')).toBeVisible();
+    await expect(card.getByText('1/8 spillere')).toBeVisible();
 
-    // Should see the public game listed
-    await expect(player.getByText('Vært')).toBeVisible();
-    await expect(player.getByText(roomCode!)).toBeVisible();
-    await expect(player.getByText('1/8 spillere')).toBeVisible();
-    await expect(player.getByRole('button', { name: 'Deltag' })).toBeEnabled();
+    // A name is required to join
+    await expect(card.getByRole('button', { name: 'Deltag' })).toBeDisabled();
+    await player.getByPlaceholder('Dit navn').fill('Gæst');
+    await expect(card.getByRole('button', { name: 'Deltag' })).toBeEnabled();
 
     await host.close();
     await player.close();
   });
 
-  test('disables join button for full rooms', async ({ browser }) => {
+  test('removes full rooms from the list', async ({ browser }) => {
     const host = await browser.newPage();
     const viewer = await browser.newPage();
-
-    // Create a public game with only 2 players max
-    await host.goto('/');
-    await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
-    await host.getByLabel('Max spillere').fill('2');
-    await host.getByRole('button', { name: 'Opret spil' }).click();
-    await expect(host).toHaveURL('/lobby');
-
-    // Add second player to fill the room
     const player2 = await browser.newPage();
-    const roomCode = await host.getByTestId('room-code').textContent();
+    const roomCode = await createRoom(host, { maxPlayers: 2 });
+
+    await viewer.goto('/find-spil');
+    await expect(roomCard(viewer, roomCode).getByText('1/2 spillere')).toBeVisible();
+
     await player2.goto('/');
     await player2.getByPlaceholder('Dit navn').fill('Spiller2');
-    await player2.getByPlaceholder('Indtast rumkode').fill(roomCode!);
+    await player2.getByPlaceholder('Indtast rumkode').fill(roomCode);
     await player2.getByRole('button', { name: 'Deltag i spil' }).click();
+    await expect(player2).toHaveURL('/lobby');
 
-    // Viewer checks public lobby
-    await viewer.goto('/find-spil');
-
-    // Join button should be disabled for full room
-    await expect(viewer.getByText('2/2 spillere')).toBeVisible();
-    await expect(viewer.getByRole('button', { name: 'Deltag' })).toBeDisabled();
+    await expect(roomCard(viewer, roomCode)).toHaveCount(0, { timeout: 6000 });
 
     await host.close();
     await player2.close();
@@ -78,18 +73,11 @@ test.describe('Public Lobby', () => {
     const viewer = await browser.newPage();
     const host = await browser.newPage();
 
-    // Viewer opens public lobby (empty)
+    // The viewer has the list open before the room exists
     await viewer.goto('/find-spil');
-    await expect(viewer.getByText('Ingen offentlige spil')).toBeVisible();
+    const roomCode = await createRoom(host);
 
-    // Host creates a public game
-    await host.goto('/');
-    await host.getByPlaceholder('Dit navn').fill('NytSpil');
-    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
-    await host.getByRole('button', { name: 'Opret spil' }).click();
-
-    // Wait for auto-refresh (max 5 seconds + buffer)
-    await expect(viewer.getByText('NytSpil')).toBeVisible({ timeout: 6000 });
+    await expect(roomCard(viewer, roomCode)).toBeVisible({ timeout: 6000 });
 
     await viewer.close();
     await host.close();
@@ -98,30 +86,15 @@ test.describe('Public Lobby', () => {
   test('allows joining a public game from the lobby', async ({ browser }) => {
     const host = await browser.newPage();
     const player = await browser.newPage();
+    const roomCode = await createRoom(host);
 
-    // Host creates public game
-    await host.goto('/');
-    await host.getByPlaceholder('Dit navn').fill('Vært');
-    await host.getByRole('switch', { name: 'Offentligt spil' }).check();
-    await host.getByRole('button', { name: 'Opret spil' }).click();
-
-    const roomCode = await host.getByTestId('room-code').textContent();
-
-    // Player navigates to public lobby
     await player.goto('/find-spil');
-
-    // Fill in player name
     await player.getByPlaceholder('Dit navn').fill('Gæst');
+    await roomCard(player, roomCode).getByRole('button', { name: 'Deltag' }).click();
 
-    // Click join button for the game
-    await player.getByRole('button', { name: 'Deltag' }).first().click();
-
-    // Should navigate to lobby
     await expect(player).toHaveURL('/lobby');
-    await expect(player.getByTestId('room-code')).toHaveText(roomCode!);
-
-    // Host should see the new player
-    await expect(host.getByText('Gæst')).toBeVisible({ timeout: 3000 });
+    await expect(player.getByTestId('room-code')).toHaveText(roomCode);
+    await expect(host.getByText('Gæst')).toBeVisible({ timeout: 5000 });
 
     await host.close();
     await player.close();
@@ -151,31 +124,21 @@ test.describe('Home Page Public Game Toggle', () => {
   });
 
   test('creates public room when toggle is enabled', async ({ page }) => {
-    await page.getByPlaceholder('Dit navn').fill('Vært');
-    await page.getByRole('switch', { name: 'Offentligt spil' }).check();
-    await page.getByRole('button', { name: 'Opret spil' }).click();
+    const roomCode = await createRoom(page);
 
-    await expect(page).toHaveURL('/lobby');
-
-    // Room should appear in public lobby
-    const newPage = await page.context().newPage();
-    await newPage.goto('/find-spil');
-    await expect(newPage.getByText('Vært')).toBeVisible({ timeout: 6000 });
-    await newPage.close();
+    const lobby = await page.context().newPage();
+    await lobby.goto('/find-spil');
+    await expect(roomCard(lobby, roomCode)).toBeVisible({ timeout: 6000 });
   });
 
   test('creates private room when toggle is disabled', async ({ page }) => {
-    await page.getByPlaceholder('Dit navn').fill('Vært');
-    // Don't check the toggle - default is private
-    await page.getByRole('button', { name: 'Opret spil' }).click();
+    const roomCode = await createRoom(page, { isPublic: false });
 
-    await expect(page).toHaveURL('/lobby');
-
-    // Room should NOT appear in public lobby
-    const newPage = await page.context().newPage();
-    await newPage.goto('/find-spil');
-    await expect(newPage.getByText('Ingen offentlige spil')).toBeVisible();
-    await newPage.close();
+    const lobby = await page.context().newPage();
+    const listResponse = lobby.waitForResponse('**/api/rooms/public');
+    await lobby.goto('/find-spil');
+    const { rooms } = await (await listResponse).json();
+    expect(rooms.map((r: { roomCode: string }) => r.roomCode)).not.toContain(roomCode);
   });
 
   test('displays min/max player controls when creating public game', async ({ page }) => {

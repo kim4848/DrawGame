@@ -95,8 +95,8 @@ public class OgImageService
         }
 
         // Generate a unique filename (without og-images prefix - that's in the URL)
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var fileName = $"{roomCode}-{timestamp}.png";
+        // All players generate an image for the same room at nearly the same time, so a timestamp is not enough
+        var fileName = $"{roomCode}-{Guid.NewGuid():N}.png";
 
         // Save to blob storage
         using var memoryStream = new MemoryStream();

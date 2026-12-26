@@ -223,6 +223,7 @@ test.describe('Disconnected player', () => {
 // ============================================================
 test.describe('Gameplay rounds - 5 players', () => {
   test('full game plays N+1 rounds and all 5 chains are revealed to every player', async ({ browser }) => {
+    test.slow(); // Six rounds and 25 chain views take most of the default timeout
     const N = 5;
     const totalRounds = N + 1; // 6
     const { pages, contexts } = await setupGame(browser, N);

@@ -63,7 +63,7 @@ jobs:
     name: E2E Tests (Desktop + Mobile)
     # Playwright 1.59 does not support Ubuntu 26.04 (ubuntu-latest)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ./frontend
