@@ -11,9 +11,19 @@ on:
         required: true
         default: ''
 
+# Never run two deployments at the same time
+concurrency:
+  group: production
+  cancel-in-progress: false
+
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Deploy to Production Server
+    needs: tests
     runs-on: ubuntu-latest
 
     steps:
@@ -27,11 +37,13 @@ jobs:
           echo "✅ Deployment confirmed"
 
       - name: Deployment trigger info
+        env:
+          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: |
           if [ "${{ github.event_name }}" == "push" ]; then
             echo "🤖 Automatic deployment triggered by push to main"
             echo "📝 Commit: ${{ github.sha }}"
-            echo "👤 Author: ${{ github.event.head_commit.author.name }}"
+            echo "👤 Author: $COMMIT_AUTHOR"
           else
             echo "👤 Manual deployment triggered by ${{ github.actor }}"
           fi

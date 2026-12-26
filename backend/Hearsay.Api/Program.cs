@@ -90,8 +90,10 @@ app.MapGet("/health", async (DuckDbService duckDb, BlobStorageService blobStorag
         ["azure_blob_storage"] = new(blobHealthy ? "healthy" : "unhealthy", blobMessage)
     };
 
-    var overallStatus = duckDbHealthy && blobHealthy ? "healthy" : "degraded";
-    return Results.Ok(new Hearsay.Api.Models.HealthCheckResponse(overallStatus, components));
+    var healthy = duckDbHealthy && blobHealthy;
+    return Results.Json(
+        new Hearsay.Api.Models.HealthCheckResponse(healthy ? "healthy" : "degraded", components),
+        statusCode: healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
 });
 
 app.Run();

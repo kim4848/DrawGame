@@ -35,7 +35,7 @@ npx playwright test -g "create room and see room code"
 
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
-There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, and both Docker builds; it does not run the Playwright tests.
+There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests, and both Docker builds. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
 ## Architecture
 
@@ -108,7 +108,7 @@ POST   /api/rooms/{id}/done          — Host ends the reveal
 POST   /api/drawings/upload          — Upload drawing PNG (max 5 MB)
 GET    /api/drawings/gallery         — Random earlier drawings
 GET    /api/drawings/{path}          — Serves drawings when using local storage
-GET    /health                       — Always 200; status is "healthy" or "degraded"
+GET    /health                       — 200 "healthy", or 503 "degraded" if DuckDB or blob storage is down
 ```
 
 ## Environment Variables
@@ -135,7 +135,7 @@ The frontend's `VITE_*` values (the last two) are baked in at build time as Dock
 
 ## Deployment
 
-`.github/workflows/deploy.yml` deploys over SSH with Docker Compose. It runs on every push to `main`, independently of whether CI passes, or manually (type "deploy" to confirm). **Pushing to `main` deploys to production.** See `DEPLOYMENT.md`.
+`.github/workflows/deploy.yml` deploys over SSH with Docker Compose. It runs on every push to `main`, or manually (type "deploy" to confirm), and deploys only if all CI jobs pass. **Pushing to `main` deploys to production.** See `DEPLOYMENT.md`.
 
 ## Other Documentation
 
