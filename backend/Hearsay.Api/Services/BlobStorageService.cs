@@ -50,12 +50,15 @@ public class BlobStorageService
         return blobClient.Uri.ToString();
     }
 
-    public string GetSasUrl(string blobUrl, TimeSpan expiry)
+    /// <summary>Returns a readable URL, or null if the content is not a drawing (e.g. a missing-drawing placeholder).</summary>
+    public string? GetSasUrl(string? blobUrl, TimeSpan expiry)
     {
         if (_useLocalStorage)
-            return blobUrl; // Local URLs are already accessible
+            return blobUrl?.StartsWith("/api/drawings/") == true ? blobUrl : null; // Local URLs are already accessible
 
-        var blobUri = new Uri(blobUrl);
+        if (!Uri.TryCreate(blobUrl, UriKind.Absolute, out var blobUri))
+            return null;
+
         var blobClient = _containerClient!.GetBlobClient(blobUri.AbsolutePath.TrimStart('/').Replace(_containerClient.Name + "/", ""));
 
         var sasBuilder = new BlobSasBuilder

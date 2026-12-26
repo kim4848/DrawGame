@@ -599,9 +599,10 @@ public class DuckDbService : IDisposable
             SELECT ce.content, prev.content AS word
             FROM chain_entries ce
             JOIN chain_entries prev ON prev.chain_id = ce.chain_id AND prev.round_number = ce.round_number - 1
-            WHERE ce.type = 'DRAW' AND prev.type IN ('WORD', 'GUESS') AND ce.content IS NOT NULL
+            WHERE ce.type = 'DRAW' AND prev.type IN ('WORD', 'GUESS') AND ce.content IS NOT NULL AND ce.content <> $missing
             ORDER BY RANDOM()
             LIMIT $count";
+        cmd.Parameters.Add(new DuckDBParameter("missing", ChainEntry.MissingDrawing));
         cmd.Parameters.Add(new DuckDBParameter("count", count));
         using var reader = await cmd.ExecuteReaderAsync();
         var results = new List<(string Content, string Word)>();

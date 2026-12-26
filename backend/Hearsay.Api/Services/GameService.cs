@@ -181,7 +181,7 @@ public class GameService
                         string autoContent = roundType switch
                         {
                             "WORD" => "(intet ord)",
-                            "DRAW" => "(tom tegning)",
+                            "DRAW" => ChainEntry.MissingDrawing,
                             _ => "(intet gæt)"
                         };
 

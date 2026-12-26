@@ -1,5 +1,5 @@
 interface GuessInputProps {
-  imageUrl: string;
+  imageUrl: string | null;
   onSubmit: (guess: string) => void;
   disabled: boolean;
   guess: string;
@@ -16,11 +16,17 @@ export default function GuessInput({ imageUrl, onSubmit, disabled, guess, onGues
     <div className="flex flex-col items-center gap-4 px-2">
       <h2 className="font-heading text-lg sm:text-xl font-semibold text-warm-dark text-center">Hvad forestiller denne tegning?</h2>
       <div className="clay-card overflow-hidden w-full max-w-md">
-        <img
-          src={imageUrl}
-          alt="Tegning at gætte"
-          className="w-full max-h-[300px] sm:max-h-[400px] object-contain"
-        />
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt="Tegning at gætte"
+            className="w-full max-h-[300px] sm:max-h-[400px] object-contain"
+          />
+        ) : (
+          <p className="p-6 text-center text-warm-mid font-medium">
+            Spilleren nåede ikke at tegne noget. Find på et sjovt gæt!
+          </p>
+        )}
       </div>
       <input
         type="text"

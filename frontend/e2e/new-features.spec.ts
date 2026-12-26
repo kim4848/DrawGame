@@ -32,8 +32,8 @@ async function setupTwoPlayerGame(browser: Browser) {
 async function startGameWithTimer(host: Page, preset: 'Kort' | 'Normal' | 'Lang') {
   // Expand timer settings
   await host.getByRole('button', { name: /Tidsbegrænsning/ }).click();
-  // Select timer preset (use getByText to avoid matching the toggle button)
-  await host.getByText(new RegExp(`^${preset} \\(`)).click();
+  // Select timer preset (the toggle button is matched by its aria-label, not this text)
+  await host.getByRole('button', { name: new RegExp(`^${preset} \\(`) }).click();
   // Start game
   await host.getByRole('button', { name: 'Start spillet' }).click();
 }
@@ -226,7 +226,7 @@ test.describe('Undo/Redo', () => {
     await canvas.dispatchEvent('mouseup', {});
 
     // Clear
-    await host.getByRole('button', { name: 'Ryd', exact: true }).click();
+    await host.getByRole('button', { name: 'Ryd canvas' }).click();
 
     // Undo should still be available (clear is undoable)
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
@@ -446,6 +446,9 @@ test.describe('Share Chain as Image', () => {
     await host.getByRole('button', { name: 'Næste' }).click();
 
     await expect(host.getByRole('button', { name: 'Del kæde' })).toBeVisible({ timeout: 3000 });
+
+    // Browsers with the Web Share API open a share dialog instead of downloading
+    await host.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
 
     // Set up download listener
     const downloadPromise = host.waitForEvent('download', { timeout: 10000 });
