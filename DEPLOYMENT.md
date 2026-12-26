@@ -46,64 +46,21 @@ The application consists of two Docker containers deployed behind Cosmos Server 
 
 **Note:** If not set, share links will use `window.location.origin` (browser's current URL).
 
-## Automated Deployment (GitHub Actions)
+## Automated Deployment
 
-### Prerequisites
+1. A push to `main` runs all tests (`.github/workflows/deploy.yml`).
+2. If they pass, the backend and frontend images are published to `ghcr.io/kim4848/drawgame-backend` and `ghcr.io/kim4848/drawgame-frontend`, tagged `latest` and with the commit SHA.
+3. Cosmos Server pulls new `latest` images, because the containers have the label `cosmos-auto-update=true`.
 
-Configure the following GitHub secrets in your repository settings (`Settings → Secrets and variables → Actions`):
-
-| Secret | Description | Example |
-|---|---|---|
-| `DEPLOY_HOST` | Production server hostname or IP | `your-server.com` or `192.168.1.100` |
-| `DEPLOY_USER` | SSH username on production server | `deploy` or `ubuntu` |
-| `DEPLOY_SSH_KEY` | Private SSH key for authentication | `-----BEGIN OPENSSH PRIVATE KEY-----\n...` |
-| `DEPLOY_PATH` | Absolute path to application on server | `/home/deploy/hearsay` |
-
-### Deploying via GitHub Actions
-
-1. **Navigate to Actions tab** in your GitHub repository
-2. **Select "Deploy to Production"** workflow from the left sidebar
-3. **Click "Run workflow"** button
-4. **Type "deploy"** in the confirmation field to proceed
-5. **Click "Run workflow"** to start deployment
-
-The workflow will:
-- ✅ Validate environment variables on the server
-- ✅ Pull latest code from `main` branch
-- ✅ Stop current containers
-- ✅ Build and start new containers
-- ✅ Run health checks
-- ✅ Report success or failure
-
-### Setting Up SSH Access
-
-On your production server:
+To update right away, run this on the server:
 
 ```bash
-# Create deployment user (if not exists)
-sudo useradd -m -s /bin/bash deploy
-sudo usermod -aG docker deploy
-
-# Generate SSH key pair (on your local machine)
-ssh-keygen -t ed25519 -C "github-actions-deploy" -f deploy_key
-
-# Copy public key to server
-ssh-copy-id -i deploy_key.pub deploy@your-server.com
-
-# Add private key to GitHub secrets
-cat deploy_key | pbcopy  # macOS
-# or
-cat deploy_key  # Linux - copy output manually
+docker compose pull && docker compose up -d
 ```
 
-Then add the private key content to GitHub as `DEPLOY_SSH_KEY`.
+The server must be able to pull the images: make both packages public on GitHub, or log in with `docker login ghcr.io`.
 
-### Monitoring Deployment
-
-- Watch the workflow run in GitHub Actions tab
-- Each step shows real-time logs
-- Health check confirms successful deployment
-- Failures trigger automatic notifications
+Settings that start with `VITE_` are built into the frontend image. Change them in the workflow or as GitHub Actions variables, not in `.env` on the server.
 
 ## Manual Deployment Process
 
@@ -175,52 +132,13 @@ docker compose up -d
 
 ## Rollback Procedure
 
-### Via GitHub Actions
-
-If a deployment fails or causes issues:
-
-1. **Identify the last working commit/tag** from git history
-2. **Revert the main branch** to that commit:
-   ```bash
-   git revert <bad-commit-hash>
-   git push origin main
-   ```
-3. **Run the deployment workflow** again from GitHub Actions
-
-### Manual Rollback
-
-SSH into the production server:
+Start an earlier version by its commit SHA:
 
 ```bash
-ssh deploy@your-server.com
-cd /path/to/hearsay
-
-# Stop current deployment
-docker compose down
-
-# Revert to previous commit
-git checkout <previous-tag-or-commit>
-
-# Rebuild and start
-docker compose build
-docker compose up -d
-
-# Verify health
-./scripts/health-check.sh
+IMAGE_TAG=<commit-sha> docker compose up -d
 ```
 
-### Emergency Rollback (Fastest)
-
-If you need to rollback immediately without rebuilding:
-
-```bash
-# Stop containers
-docker compose down
-
-# Restore previous Docker images (if cached)
-docker compose pull
-docker compose up -d
-```
+Then revert the faulty commit on `main`, so a new `latest` image is published.
 
 ## Monitoring
 
@@ -230,30 +148,6 @@ docker compose up -d
 - Drawings storage: Azure Blob Storage container
 
 ## Troubleshooting
-
-### GitHub Actions Deployment Failures
-
-**SSH connection failed**
-- Verify `DEPLOY_HOST`, `DEPLOY_USER`, and `DEPLOY_SSH_KEY` secrets are correctly set
-- Ensure the SSH key has no passphrase
-- Check server firewall allows SSH connections from GitHub Actions IPs
-- Test SSH locally: `ssh -i deploy_key deploy@your-server.com`
-
-**Environment validation failed**
-- Ensure `.env` file exists on the server at `$DEPLOY_PATH`
-- Verify all required environment variables are set
-- Run `./scripts/validate-env.sh` manually on server to see specific errors
-
-**Health check failed**
-- Check if containers started: `docker compose ps`
-- Review container logs: `docker compose logs -f`
-- Verify port 5000 is not blocked by firewall
-- Increase `MAX_ATTEMPTS` in health check if server is slow to start
-
-**Deployment timeout**
-- GitHub Actions has 6-hour job timeout by default
-- For large images, consider pre-building on server
-- Check network connectivity between GitHub and server
 
 ### Backend won't start
 

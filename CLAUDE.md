@@ -136,7 +136,7 @@ The frontend's `VITE_*` values (the last two) are baked in at build time as Dock
 
 ## Deployment
 
-`.github/workflows/deploy.yml` deploys over SSH with Docker Compose. It runs on every push to `main`, or manually (type "deploy" to confirm), and deploys only if all CI jobs pass. **Pushing to `main` deploys to production.** See `DEPLOYMENT.md`.
+On every push to `main`, `.github/workflows/deploy.yml` runs the CI jobs and, if they all pass, publishes the images `ghcr.io/kim4848/drawgame-backend` and `drawgame-frontend`. Cosmos Server pulls new images by itself. **Pushing to `main` therefore updates production.** See `DEPLOYMENT.md`.
 
 ## Other Documentation
 
