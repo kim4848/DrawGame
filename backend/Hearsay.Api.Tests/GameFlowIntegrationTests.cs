@@ -233,6 +233,10 @@ public class GameFlowIntegrationTests : IClassFixture<TestWebApplicationFactory>
             }
         }
 
+        // Show every card: two chains with three entries each
+        for (int step = 0; step < 6; step++)
+            await _client.PostAsJsonAsync($"/api/rooms/{roomId}/reveal/next", new AdvanceRevealRequest(hostId, step));
+
         // Step 2: Request play again
         var playAgainResponse = await _client.PostAsJsonAsync($"/api/rooms/{roomId}/play-again", new PlayAgainRequest(hostId));
         playAgainResponse.StatusCode.Should().Be(HttpStatusCode.OK);

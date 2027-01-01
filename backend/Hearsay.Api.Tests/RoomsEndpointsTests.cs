@@ -364,6 +364,10 @@ public class RoomsEndpointsTests : IClassFixture<TestWebApplicationFactory>
             }
         }
 
+        // Show every card: two chains with three entries each
+        for (int step = 0; step < 6; step++)
+            await _client.PostAsJsonAsync($"/api/rooms/{roomId}/reveal/next", new AdvanceRevealRequest(hostId, step));
+
         // Act - Request play again
         var playAgainRequest = new PlayAgainRequest(hostId);
         var response = await _client.PostAsJsonAsync($"/api/rooms/{roomId}/play-again", playAgainRequest);

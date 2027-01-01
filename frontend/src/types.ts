@@ -23,6 +23,8 @@ export interface PollResponse {
   guessTimer: number;
   nextRoomCode: string | null;
   wordPackId: string | null;
+  revealStep: number;
+  canAdvanceReveal: boolean;
 }
 
 export interface CreateRoomResponse {

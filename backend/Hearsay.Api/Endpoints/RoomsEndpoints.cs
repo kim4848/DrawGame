@@ -120,6 +120,14 @@ public static class RoomsEndpoints
             return Results.Ok(data);
         });
 
+        app.MapPost("/api/rooms/{id}/reveal/next", async (string id, AdvanceRevealRequest req, GameService game) =>
+        {
+            var (step, error) = await game.AdvanceReveal(id, req.PlayerId, req.Step);
+            return error == null
+                ? Results.Ok(new AdvanceRevealResponse(step))
+                : Results.BadRequest(new { error });
+        });
+
         app.MapPost("/api/rooms/{id}/play-again", async (string id, PlayAgainRequest req, GameService game) =>
         {
             var result = await game.PlayAgain(id, req.PlayerId);

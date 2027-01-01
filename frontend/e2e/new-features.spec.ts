@@ -30,6 +30,13 @@ async function setupTwoPlayerGame(browser: Browser) {
   return { host, player2, ctx1, ctx2, code: code! };
 }
 
+/** The host turns the cards for everyone: two chains with three cards each. */
+async function showAllCards(host: Page) {
+  for (const label of ['Næste', 'Næste', 'Næste kæde', 'Næste', 'Næste', 'Se resultat']) {
+    await host.getByRole('button', { name: label, exact: true }).click();
+  }
+}
+
 async function startGameWithTimer(host: Page, preset: 'Kort' | 'Normal' | 'Lang') {
   // Expand timer settings
   await host.getByRole('button', { name: /Tidsbegrænsning/ }).click();
@@ -335,11 +342,7 @@ test.describe('Play Again', () => {
     await startGameWithTimer(host, 'Normal');
     await playFullGame(host, player2);
 
-    // Navigate through all reveal entries
-    while (await host.getByRole('button', { name: 'Se resultat' }).isVisible().catch(() => false) === false) {
-      await host.getByRole('button', { name: /Næste/ }).click();
-    }
-    await host.getByRole('button', { name: 'Se resultat' }).click();
+    await showAllCards(host);
 
     // Host should see "Spil igen" button
     await expect(host.getByRole('button', { name: 'Spil igen' })).toBeVisible({ timeout: 5000 });
@@ -354,11 +357,7 @@ test.describe('Play Again', () => {
     await startGameWithTimer(host, 'Normal');
     await playFullGame(host, player2);
 
-    // Navigate player2 through all reveal entries
-    while (await player2.getByRole('button', { name: 'Se resultat' }).isVisible().catch(() => false) === false) {
-      await player2.getByRole('button', { name: /Næste/ }).click();
-    }
-    await player2.getByRole('button', { name: 'Se resultat' }).click();
+    await showAllCards(host);
 
     // Non-host should see waiting text
     await expect(player2.getByText(/Venter på at værten/)).toBeVisible({ timeout: 5000 });
@@ -373,23 +372,7 @@ test.describe('Play Again', () => {
     await startGameWithTimer(host, 'Normal');
     await playFullGame(host, player2);
 
-    // Both players navigate through all reveal entries until "Se resultat" appears
-    for (const page of [host, player2]) {
-      // Click through all entries until we see "Se resultat"
-      for (let i = 0; i < 20; i++) {
-        const seResultat = page.getByRole('button', { name: 'Se resultat' });
-        if (await seResultat.isVisible().catch(() => false)) {
-          await seResultat.click();
-          break;
-        }
-        // Click any "Næste" or "Næste kæde" button
-        const nextBtn = page.getByRole('button', { name: /Næste/ });
-        if (await nextBtn.isVisible().catch(() => false)) {
-          await nextBtn.click();
-          await page.waitForTimeout(200);
-        }
-      }
-    }
+    await showAllCards(host);
 
     // Host should see "Spil igen"
     await expect(host.getByRole('button', { name: 'Spil igen' })).toBeVisible({ timeout: 5000 });

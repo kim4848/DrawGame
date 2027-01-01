@@ -249,7 +249,9 @@ public class GameService
             room.WordPackId,
             players.Count,
             room.MinPlayers,
-            room.MaxPlayers
+            room.MaxPlayers,
+            room.RevealStep,
+            CanAdvanceReveal(room, players, playerId)
         );
     }
 
@@ -305,7 +307,8 @@ public class GameService
         if (room == null) return null;
 
         var players = await _db.GetPlayersByRoom(roomId);
-        var chains = await _db.GetChainsByRoom(roomId);
+        // Everyone must see the chains in the same order, since they share one position
+        var chains = (await _db.GetChainsByRoom(roomId)).OrderBy(c => players.FindIndex(p => p.Id == c.OriginPlayerId));
         var playerMap = players.ToDictionary(p => p.Id, p => p.Name);
 
         var chainReveals = new List<ChainRevealDto>();
@@ -326,6 +329,38 @@ public class GameService
         return new RevealResponse(chainReveals);
     }
 
+    public async Task<(int Step, string? Error)> AdvanceReveal(string roomId, string playerId, int step)
+    {
+        var room = await _db.GetRoomById(roomId);
+        if (room == null || (room.Status != "REVEAL" && room.Status != "DONE"))
+            return (0, "Afsløringen er ikke i gang.");
+
+        var players = await _db.GetPlayersByRoom(roomId);
+        if (!players.Any(p => p.Id == playerId))
+            return (0, "Du er ikke med i dette rum.");
+
+        if (!CanAdvanceReveal(room, players, playerId))
+            return (0, "Kun værten kan bladre lige nu.");
+
+        await _db.UpdateLastSeen(playerId);
+
+        if (step < await _db.CountEntriesByRoom(roomId) && await _db.AdvanceReveal(roomId, step))
+            return (step + 1, null);
+
+        // Someone else was first, so the player just gets the current position
+        return ((await _db.GetRoomById(roomId))!.RevealStep, null);
+    }
+
+    // The host turns the cards, but the others take over if the host is gone
+    private bool CanAdvanceReveal(Room room, List<Player> players, string playerId)
+    {
+        if (!players.Any(p => p.Id == playerId)) return false;
+        if (room.HostId == playerId) return true;
+
+        var host = players.FirstOrDefault(p => p.Id == room.HostId);
+        return host == null || (DateTime.UtcNow - _db.GetLastSeen(host)).TotalSeconds > 30;
+    }
+
     public async Task<(Room NewRoom, Player NewHostPlayer)?> PlayAgain(string oldRoomId, string playerId)
     {
         var oldRoom = await _db.GetRoomById(oldRoomId);
@@ -333,6 +368,10 @@ public class GameService
             return null;
 
         if (oldRoom.Status != "REVEAL" && oldRoom.Status != "DONE")
+            return null;
+
+        // The others are moved to the new room, so they must have seen every chain first
+        if (oldRoom.RevealStep < await _db.CountEntriesByRoom(oldRoomId))
             return null;
 
         // Get host player name

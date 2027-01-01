@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
+import { advanceReveal, getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import { addToast } from '../store/toastStore';
@@ -110,13 +110,25 @@ async function exportChainAsImage(chain: ChainRevealDto): Promise<Blob> {
   });
 }
 
+/** Finds the chain and card for a shared step, which counts cards across all chains. */
+function findPosition(chains: ChainRevealDto[], step: number) {
+  let chainIndex = 0;
+  let entryIndex = step;
+  while (chainIndex < chains.length && entryIndex >= chains[chainIndex].entries.length) {
+    entryIndex -= chains[chainIndex].entries.length;
+    chainIndex++;
+  }
+  return { chainIndex, entryIndex };
+}
+
 export default function Reveal() {
   const navigate = useNavigate();
-  const { roomId, playerId, hostId, players, nextRoomCode, clear, setPlayer, setRoom, setHostId } = useGameStore();
+  const { roomId, playerId, hostId, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
   const [chains, setChains] = useState<ChainRevealDto[]>([]);
-  const [chainIndex, setChainIndex] = useState(0);
-  const [entryIndex, setEntryIndex] = useState(0);
+  const { chainIndex, entryIndex } = findPosition(chains, revealStep ?? 0);
   const [loaded, setLoaded] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [starting, setStarting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [ogImageUrl, setOgImageUrl] = useState<string | undefined>();
@@ -208,7 +220,11 @@ export default function Reveal() {
     });
   }, [nextRoomCode, playerId, hostId, players, navigate, setPlayer, setRoom, setHostId]);
 
-  if (!loaded) {
+  // The others do not press anything, so a new card could otherwise appear below the screen
+  const showNewestCard = useCallback(() => actionsRef.current?.scrollIntoView({ block: 'nearest' }), []);
+  useEffect(showNewestCard, [revealStep, loaded, showNewestCard]);
+
+  if (!loaded || revealStep === null) {
     return (
       <div className="clay-bg flex items-center justify-center">
         <p className="text-warm-mid text-lg font-heading font-medium">Indlæser...</p>
@@ -300,12 +316,17 @@ export default function Reveal() {
   const visibleEntries = chain.entries.slice(0, entryIndex + 1);
   const hasMore = entryIndex < chain.entries.length - 1;
 
-  const handleNext = () => {
-    if (hasMore) {
-      setEntryIndex(entryIndex + 1);
-    } else {
-      setChainIndex(chainIndex + 1);
-      setEntryIndex(0);
+  const handleNext = async () => {
+    if (!roomId || !playerId || advancing) return;
+    setAdvancing(true);
+    try {
+      const res = await advanceReveal(roomId, playerId, revealStep);
+      setRevealStep(res.revealStep);
+    } catch (e: unknown) {
+      // A failed fetch has an English message from the browser
+      addToast(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Kunne ikke vise næste kort. Prøv igen.', 'error');
+    } finally {
+      setAdvancing(false);
     }
   };
 
@@ -333,6 +354,7 @@ export default function Reveal() {
               <img
                 src={entry.content || ''}
                 alt={`Tegning af ${entry.playerName}`}
+                onLoad={i === entryIndex ? showNewestCard : undefined}
                 className="w-full rounded-[var(--radius-clay-sm)] border-2 border-warm-border"
               />
             ) : (
@@ -344,7 +366,7 @@ export default function Reveal() {
         ))}
       </div>
 
-      <div className="flex gap-3">
+      <div ref={actionsRef} className="flex flex-wrap items-center justify-center gap-3 scroll-mb-4">
         {!hasMore && (
           <button
             onClick={handleShareChain}
@@ -354,12 +376,17 @@ export default function Reveal() {
             {exporting ? 'Eksporterer...' : 'Del kæde'}
           </button>
         )}
-        <button
-          onClick={handleNext}
-          className="clay-btn clay-btn-primary px-8 py-3 text-lg"
-        >
-          {hasMore ? 'Næste' : chainIndex < chains.length - 1 ? 'Næste kæde' : 'Se resultat'}
-        </button>
+        {canAdvanceReveal ? (
+          <button
+            onClick={handleNext}
+            disabled={advancing}
+            className="clay-btn clay-btn-primary px-8 py-3 text-lg"
+          >
+            {hasMore ? 'Næste' : chainIndex < chains.length - 1 ? 'Næste kæde' : 'Se resultat'}
+          </button>
+        ) : (
+          <p className="text-warm-mid font-medium">Værten bladrer for alle.</p>
+        )}
       </div>
       </div>
     </>

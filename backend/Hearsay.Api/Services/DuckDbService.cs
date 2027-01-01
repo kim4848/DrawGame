@@ -144,6 +144,7 @@ public class DuckDbService : IDisposable
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS is_public BOOLEAN DEFAULT FALSE;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS min_players INTEGER;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS max_players INTEGER;
+                ALTER TABLE rooms ADD COLUMN IF NOT EXISTS reveal_step INTEGER DEFAULT 0;
                 ALTER TABLE players ADD COLUMN IF NOT EXISTS user_id VARCHAR;
             ";
             await migCmd.ExecuteNonQueryAsync();
@@ -202,7 +203,7 @@ public class DuckDbService : IDisposable
     public async Task<Room?> GetRoomByCode(string code)
     {
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE code = $code";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players, reveal_step FROM rooms WHERE code = $code";
         cmd.Parameters.Add(new DuckDBParameter("code", code));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -222,7 +223,8 @@ public class DuckDbService : IDisposable
                 WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
                 IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
                 MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13),
+                RevealStep = reader.IsDBNull(14) ? 0 : reader.GetInt32(14)
             };
         }
         return null;
@@ -236,7 +238,7 @@ public class DuckDbService : IDisposable
             return cached;
 
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE id = $id";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players, reveal_step FROM rooms WHERE id = $id";
         cmd.Parameters.Add(new DuckDBParameter("id", id));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -256,7 +258,8 @@ public class DuckDbService : IDisposable
                 WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
                 IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
                 MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13),
+                RevealStep = reader.IsDBNull(14) ? 0 : reader.GetInt32(14)
             };
             _cache.Set(cacheKey, room, TimeSpan.FromSeconds(2));
             return room;
@@ -470,6 +473,10 @@ public class DuckDbService : IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Includes updates that are not written to the database yet.</summary>
+    public DateTime GetLastSeen(Player player) =>
+        _lastSeenBatch.TryGetValue(player.Id, out var pending) && pending > player.LastSeenAt ? pending : player.LastSeenAt;
+
     private async Task FlushLastSeenBatch()
     {
         if (_lastSeenBatch.IsEmpty) return;
@@ -667,6 +674,40 @@ public class DuckDbService : IDisposable
         {
             _writeLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Moves the shared reveal one card on from the given step. Does nothing if the room has already
+    /// moved on, so two presses at the same time cannot skip a card.
+    /// </summary>
+    public async Task<bool> AdvanceReveal(string roomId, int step)
+    {
+        await _writeLock.WaitAsync();
+        try
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "UPDATE rooms SET reveal_step = reveal_step + 1 WHERE id = $id AND reveal_step = $step";
+            cmd.Parameters.Add(new DuckDBParameter("id", roomId));
+            cmd.Parameters.Add(new DuckDBParameter("step", step));
+            var updated = await cmd.ExecuteNonQueryAsync();
+            _cache.Remove($"room:{roomId}");
+            return updated > 0;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public async Task<int> CountEntriesByRoom(string roomId)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = @"
+            SELECT COUNT(*) FROM chain_entries ce
+            JOIN chains c ON ce.chain_id = c.id
+            WHERE c.room_id = $room_id";
+        cmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
     public async Task<List<(string Content, string Word)>> GetRandomDrawings(int count)

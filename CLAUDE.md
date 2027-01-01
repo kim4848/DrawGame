@@ -55,6 +55,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 - **Placeholder content:** `(intet ord)`, `(tom tegning)` and `(intet gæt)` are stored as entry content. `GetSasUrl` returns null for anything that is not a drawing, so a `DRAW` entry's `content` can be null in API responses and the UI must handle it.
 - **Drawing upload is two-step:** `POST /api/drawings/upload` returns a blob URL, then `POST /api/rooms/{id}/submit` records it as the entry's content. Stored URLs are private; pass them through `BlobStorageService.GetSasUrl` before returning them to clients.
 - **Timers** are per room, chosen by the host in the lobby and sent with `/start` (defaults 90s draw / 30s guess; `WORD` uses the guess timer). The client submits on expiry.
+- **Shared reveal:** `rooms.reveal_step` counts the cards everyone has moved past, across all chains. The client sends the step it is on, and `DuckDbService.AdvanceReveal` only moves on from that step once. Only the host can advance, or anyone in the room when the host has not been seen for 30s (`GameService.CanAdvanceReveal`, polled as `canAdvanceReveal`). Play again is rejected until the last card has been shown.
 - **Play again** creates a new room and sets `next_room_code` on the old one.
 
 ### Polling
@@ -105,6 +106,7 @@ POST   /api/rooms/{id}/start         — Host starts game (timers, word pack)
 GET    /api/rooms/{id}/poll          — Poll (updates last_seen_at, may auto-advance)
 POST   /api/rooms/{id}/submit        — Submit entry (advances round if all submitted)
 GET    /api/rooms/{id}/reveal        — Full chain data for reveal
+POST   /api/rooms/{id}/reveal/next   — Show the next card to everyone
 POST   /api/rooms/{id}/play-again    — Host creates follow-up room
 POST   /api/rooms/{id}/done          — Host ends the reveal
 POST   /api/drawings/upload          — Upload drawing PNG (max 5 MB)

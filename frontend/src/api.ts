@@ -129,6 +129,15 @@ export async function getRevealData(roomId: string): Promise<RevealResponse> {
   return json(res);
 }
 
+export async function advanceReveal(roomId: string, playerId: string, step: number): Promise<{ revealStep: number }> {
+  const res = await fetch(`${BASE}/api/rooms/${roomId}/reveal/next`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerId, step }),
+  });
+  return json(res);
+}
+
 export async function getGalleryDrawings(count = 8): Promise<GalleryDrawing[]> {
   const res = await fetch(`${BASE}/api/drawings/gallery?count=${count}`);
   if (!res.ok) return [];
