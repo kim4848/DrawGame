@@ -37,7 +37,7 @@ To run several working copies at the same time, give each its own ports with env
 
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
-There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
+There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile, except Chromium, which is divided between three), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
 ## News
 
