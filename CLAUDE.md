@@ -66,7 +66,7 @@ No WebSockets. `useRoomPoll` polls `GET /api/rooms/{id}/poll?playerId={id}` ever
 
 - `DuckDbService` is a singleton with one shared connection. Every write must take `_writeLock` (`SemaphoreSlim(1,1)`).
 - `GetRoomById` and `GetPlayersByRoom` are cached in memory for 2 seconds. Writes to rooms or players should remove the matching `room:{id}` / `players:{roomId}` key when the change must be visible immediately.
-- `last_seen_at` updates are batched and flushed every 5 seconds.
+- `last_seen_at` updates are batched and flushed every 5 seconds. `Player.LastSeenAt` can therefore lag behind; use `GetLastSeen` when it must be exact.
 - Schema and migrations live in `InitializeAsync`, run at startup. Add columns to existing tables with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. It ends with a `CHECKPOINT`, because DuckDB cannot replay these migrations from its log after a crash; run schema changes before it. Room and player queries read columns by position, so update every `SELECT` and reader together.
 
 ### Identity, auth and premium

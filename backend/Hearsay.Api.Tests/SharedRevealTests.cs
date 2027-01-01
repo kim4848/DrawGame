@@ -69,6 +69,42 @@ public class SharedRevealTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task HostIsBack_StaysKnownWhileLastSeenIsSaved()
+    {
+        var game = await CreateFinishedGame(hostSeen: TimeSpan.FromMinutes(5));
+        // The player list is now cached with the time from before the host came back
+        Assert.True((await Poll(game, game.OtherId)).CanAdvanceReveal);
+        await Poll(game, game.HostId);
+
+        var saving = Task.Run(() => _db.FlushLastSeen(DateTime.UtcNow));
+        do
+        {
+            Assert.False((await Poll(game, game.OtherId)).CanAdvanceReveal);
+        } while (!saving.IsCompleted);
+        await saving;
+
+        Assert.False((await Poll(game, game.OtherId)).CanAdvanceReveal);
+        await AssertRejected(await Next(game, game.OtherId, 0), "Kun værten kan bladre lige nu.");
+    }
+
+    [Fact]
+    public async Task LastSeen_IsSavedAndThenForgotten()
+    {
+        var game = await CreateFinishedGame(hostSeen: TimeSpan.FromMinutes(5));
+        var before = (await _db.GetPlayerById(game.HostId))!;
+        await _db.UpdateLastSeen(game.HostId);
+        var seen = _db.GetLastSeen(before);
+
+        await _db.FlushLastSeen(DateTime.UtcNow);
+        Assert.Equal(seen, (await _db.GetPlayerById(game.HostId))!.LastSeenAt, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(seen, _db.GetLastSeen(before));
+
+        // Nothing is kept in memory, so only the old value the caller already has is left
+        await _db.FlushLastSeen(DateTime.UtcNow.AddMinutes(1));
+        Assert.Equal(before.LastSeenAt, _db.GetLastSeen(before));
+    }
+
+    [Fact]
     public async Task Next_ByPlayerOutsideTheRoom_IsRejectedEvenWhenHostIsGone()
     {
         var game = await CreateFinishedGame(hostSeen: TimeSpan.FromMinutes(5));
