@@ -101,7 +101,9 @@ test.describe('A tap on the drawing', () => {
     const { chains } = await (await page.request.get(`/api/rooms/${roomId}/reveal`)).json();
     const pixel = await page.evaluate(async (url) => {
       const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [bitmap.width, bitmap.height];
+      const ctx = canvas.getContext('2d')!;
       ctx.drawImage(bitmap, 0, 0);
       return [...ctx.getImageData(200, 160, 1, 1).data]; // Two image pixels for each screen pixel
     }, chains[0].entries[1].content);
@@ -138,7 +140,31 @@ test.describe('A tap on the drawing', () => {
     await expectUndo(page, true);
   });
 
-  test('a stroke is one undo step, and a second finger or right click draws nothing', async ({ page }) => {
+  test('a stroke is one undo step, and a right click draws nothing', async ({ page }) => {
+    const canvas = await openDrawing(page);
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + 50, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 75, box.y + 100);
+    await page.mouse.move(box.x + 100, box.y + 100);
+    await page.mouse.up();
+    const stroke = (await inkArea(canvas, BLACK))!;
+    expect(Math.abs(stroke.y - 97)).toBeLessThanOrEqual(1);
+    expect(stroke.size).toBeGreaterThan(50);
+    expect(stroke.size).toBeLessThan(60);
+
+    await expectUndo(page, true);
+    await undoButton(page).tap();
+    expect(await inkArea(canvas, BLACK)).toBeNull();
+    await expectUndo(page, false);
+    await page.getByText('Tegn:').tap(); // Closes the menu
+
+    await canvas.click({ button: 'right', position: { x: 100, y: 80 } });
+    expect(await inkArea(canvas, BLACK)).toBeNull();
+  });
+
+  test('a stroke with one finger is one undo step, and a second finger draws nothing', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Playwright can only move fingers on the screen in Chromium');
     const canvas = await openDrawing(page);
     const box = (await canvas.boundingBox())!;
     const at = (x: number, y: number, id: number) => ({ x: box.x + x, y: box.y + y, id });
@@ -158,10 +184,5 @@ test.describe('A tap on the drawing', () => {
     await undoButton(page).tap();
     expect(await inkArea(canvas, BLACK)).toBeNull();
     await expectUndo(page, false);
-    await page.keyboard.press('Escape');
-    await page.getByText('Tegn:').tap(); // Closes the menu
-
-    await canvas.click({ button: 'right', position: { x: 100, y: 80 } });
-    expect(await inkArea(canvas, BLACK)).toBeNull();
   });
 });
