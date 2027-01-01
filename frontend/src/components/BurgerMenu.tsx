@@ -69,7 +69,7 @@ export default function BurgerMenu() {
         aria-label={showNewsDot ? 'Menu, der er nyheder' : 'Menu'}
       >
         {showNewsDot && (
-          <span data-testid="news-dot" className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-coral border-2 border-white" />
+          <span data-testid="news-dot" className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-coral-dark border-2 border-white" />
         )}
         <span className={`block w-5 h-0.5 bg-warm-dark transition-transform ${open ? 'rotate-45 translate-y-2' : ''}`} />
         <span className={`block w-5 h-0.5 bg-warm-dark transition-opacity ${open ? 'opacity-0' : ''}`} />
@@ -117,7 +117,7 @@ export default function BurgerMenu() {
                 Nyheder
                 {showNewsDot && (
                   <>
-                    <span data-testid="news-dot" className="w-2.5 h-2.5 rounded-full bg-coral" />
+                    <span data-testid="news-dot" className="w-2.5 h-2.5 rounded-full bg-coral-dark" />
                     <span className="sr-only">(nyt)</span>
                   </>
                 )}
