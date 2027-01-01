@@ -15,7 +15,7 @@ import { joinRoomOnce } from '../utils/joinRoomOnce';
 export default function Home() {
   const navigate = useNavigate();
   const { code: urlCode } = useParams<{ code: string }>();
-  const { playerId, roomCode, removedFromRoom, setPlayer, setRoom, setHostId } = useGameStore();
+  const { roomId, playerId, roomCode, removedFromRoom, setPlayer, setRoom, setHostId } = useGameStore();
   // A link to another room is for joining that room
   const showContinue = !urlCode || urlCode.toUpperCase() === roomCode;
 
@@ -88,8 +88,8 @@ export default function Home() {
         Hvordan spiller man?
       </button>
 
-      {showContinue && playerId && roomCode && (
-        <ContinueGame key={playerId} roomCode={roomCode} playerId={playerId} />
+      {showContinue && roomId && playerId && roomCode && (
+        <ContinueGame key={playerId} roomId={roomId} roomCode={roomCode} playerId={playerId} />
       )}
 
       {removedFromRoom && (
