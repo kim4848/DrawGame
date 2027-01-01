@@ -1,24 +1,25 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { playThroughApi } from './helpers';
 
 test.use({ viewport: { width: 390, height: 760 } });
 
 const names = ['Mette', 'Ali'];
 const continueButton = (page: Page) => page.getByRole('button', { name: /^Fortsæt spillet/ });
+const nextButton = (page: Page) => page.getByRole('button', { name: /^Deltag i næste spil/ });
 const storedPlayer = (page: Page) => page.evaluate(() => localStorage.getItem('myPlayerId'));
 
 type Game = Awaited<ReturnType<typeof playThroughApi>>;
 
 /** Opens the page as Ali, who has closed the tab and comes back on the same phone. */
-async function comeBack(page: Page, game: Game, path = '/') {
-  await page.addInitScript(([roomId, roomCode, playerId]) => {
+async function comeBack(page: Page, game: Game, path = '/', player = 1) {
+  await page.addInitScript(([roomId, roomCode, playerId, hostId]) => {
     if (sessionStorage.getItem('prepared')) return;
     sessionStorage.setItem('prepared', 'yes');
     localStorage.setItem('myRoomId', roomId);
     localStorage.setItem('myRoomCode', roomCode);
     localStorage.setItem('myPlayerId', playerId);
-    localStorage.setItem('myHostId', '');
-  }, [game.roomId, game.roomCode, game.playerIds[1]]);
+    localStorage.setItem('myHostId', hostId);
+  }, [game.roomId, game.roomCode, game.playerIds[player], player === 0 ? game.playerIds[0] : '']);
   await page.goto(path);
 }
 
@@ -26,6 +27,7 @@ async function expectNoButton(page: Page) {
   await expect(page.getByPlaceholder('Dit navn')).toBeVisible();
   await expect(page.getByText('Leder efter dit spil...')).toHaveCount(0);
   await expect(continueButton(page)).toHaveCount(0);
+  await expect(nextButton(page)).toHaveCount(0);
 }
 
 test.describe('Continue game', () => {
@@ -120,5 +122,123 @@ test.describe('Continue game', () => {
     await expect(page.getByText('Spillet er slut eller findes ikke længere.')).toBeVisible();
     await expect(continueButton(page)).toHaveCount(0);
     expect(await storedPlayer(page)).toBeNull();
+  });
+});
+
+test.describe('Next game', () => {
+  /** Plays a game to the end, and the host presses play again. */
+  async function playAgain(request: APIRequestContext, gameNames = names) {
+    const old = await playThroughApi(request, gameNames, 'REVEAL');
+    const cardCount = gameNames.length * (gameNames.length + 1);
+    const host = { playerId: old.playerIds[0] };
+    for (let step = 0; step < cardCount; step++) {
+      await request.post(`/api/rooms/${old.roomId}/reveal/next`, { data: { ...host, step } });
+    }
+    const res = await request.post(`/api/rooms/${old.roomId}/play-again`, { data: host });
+    expect(res.ok()).toBe(true);
+    return { old, next: (await res.json()) as { roomId: string; roomCode: string; playerId: string } };
+  }
+  const start = async (request: APIRequestContext, next: { roomId: string; roomCode: string; playerId: string }) => {
+    await request.post(`/api/rooms/${next.roomCode}/join`, { data: { name: 'Jonas' } });
+    const res = await request.post(`/api/rooms/${next.roomId}/start`, { data: { playerId: next.playerId } });
+    expect(res.ok()).toBe(true);
+  };
+  const playerNames = async (request: APIRequestContext, roomCode: string) =>
+    (await (await request.get(`/api/rooms/${roomCode}`)).json()).players.map((p: { name: string }) => p.name);
+
+  for (const from of ['front page', 'old link'] as const) {
+    test(`is offered on the ${from}, and two taps give one player with the same name`, async ({ page, request }) => {
+      const { old, next } = await playAgain(request, ['Mette', 'Emil', 'Emil']);
+      await comeBack(page, old, from === 'old link' ? `/join/${old.roomCode}` : '/', 2);
+
+      await expect(nextButton(page)).toHaveText(`Deltag i næste spil (${next.roomCode})`);
+      await expect(nextButton(page)).toBeInViewport({ ratio: 1 });
+      await expect(continueButton(page)).toHaveCount(0);
+      await nextButton(page).dblclick();
+      await expect(page).toHaveURL('/lobby');
+      await expect(page.getByTestId('room-code')).toHaveText(next.roomCode);
+      await expect(page.getByText('Spillere (2)')).toBeVisible();
+      expect(await playerNames(request, next.roomCode)).toEqual(['Mette', 'Emil 2']);
+    });
+  }
+
+  test('gives the host their own place back', async ({ page, request }) => {
+    const { old, next } = await playAgain(request);
+    await comeBack(page, old, '/', 0);
+    await nextButton(page).click();
+    await expect(page).toHaveURL('/lobby');
+    await expect(page.getByText('Venter på spillere... (min. 2)')).toBeVisible();
+    expect(await storedPlayer(page)).toBe(next.playerId);
+    expect(await playerNames(request, next.roomCode)).toEqual(['Mette']);
+  });
+
+  test('is not shown when the next game has started, or to someone who was not in the old one', async ({ page, browser, request }) => {
+    const { old, next } = await playAgain(request);
+    const stranger = await (await browser.newContext()).newPage();
+    await stranger.goto(`/join/${old.roomCode}`);
+    await expectNoButton(stranger);
+    await stranger.context().close();
+    expect(await (await request.get(`/api/rooms/${old.roomCode}`)).text()).not.toContain(next.roomCode);
+
+    await start(request, next);
+    await comeBack(page, old);
+    await expectNoButton(page);
+  });
+
+  test('says so when the next game starts just before, and another game can be created', async ({ page, request }) => {
+    const { old, next } = await playAgain(request);
+    await comeBack(page, old);
+    await expect(nextButton(page)).toBeVisible();
+    await start(request, next);
+
+    await nextButton(page).click();
+    await expect(page.getByText('Rummet blev ikke fundet eller spillet er allerede i gang.')).toBeVisible();
+    await expectNoButton(page);
+    await page.getByPlaceholder('Dit navn').fill('Ali');
+    await page.getByRole('button', { name: 'Opret spil' }).click();
+    await expect(page).toHaveURL('/lobby');
+  });
+
+  test('a lost answer is explained, and a new attempt gives one player', async ({ page, request }) => {
+    const { old, next } = await playAgain(request);
+    await comeBack(page, old);
+    await page.route('**/join', async (route) => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort();
+    });
+    await nextButton(page).click();
+    await expect(page.getByText('Kunne ikke få forbindelse til spillet. Prøv igen.')).toBeVisible();
+    await expect(nextButton(page)).toBeEnabled();
+
+    await page.unrouteAll();
+    await nextButton(page).click();
+    await expect(page).toHaveURL('/lobby');
+    expect(await playerNames(request, next.roomCode)).toEqual(['Mette', 'Ali']);
+  });
+
+  test('is found when the network was down at first, and the place is kept', async ({ page, request }) => {
+    const { old, next } = await playAgain(request);
+    await page.route('**/api/rooms/**', (route) => route.abort());
+    await comeBack(page, old);
+    await expect(continueButton(page)).toBeVisible();
+    await page.unrouteAll();
+
+    await continueButton(page).click();
+    await expect(page.getByText('Spillet er slut. Tryk på "Deltag i næste spil" på forsiden.')).toBeVisible();
+    await nextButton(page).click();
+    await expect(page.getByTestId('room-code')).toHaveText(next.roomCode);
+  });
+
+  test('is not shown to a player who left the old game', async ({ page, request }) => {
+    const game = await playThroughApi(request, names, 'REVEAL');
+    for (let step = 0; step < 6; step++) {
+      await request.post(`/api/rooms/${game.roomId}/reveal/next`, { data: { playerId: game.playerIds[0], step } });
+    }
+    await comeBack(page, game, '/reveal');
+    await page.getByRole('button', { name: 'Tilbage til start' }).click();
+    await expect(page).toHaveURL('/');
+    await request.post(`/api/rooms/${game.roomId}/play-again`, { data: { playerId: game.playerIds[0] } });
+    await page.reload();
+    await expectNoButton(page);
   });
 });

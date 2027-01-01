@@ -1,5 +1,11 @@
 [
   {
+    "id": 10,
+    "date": "2027-01-02",
+    "title": "Kom med i næste spil",
+    "text": "Lukkede du fanen ved \"Spil igen\"? Forsiden viser vej til det nye spil."
+  },
+  {
     "id": 9,
     "date": "2027-01-02",
     "title": "Hedder I det samme?",
