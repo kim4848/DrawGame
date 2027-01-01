@@ -1,5 +1,11 @@
 [
   {
+    "id": 9,
+    "date": "2027-01-02",
+    "title": "Hedder I det samme?",
+    "text": "Er navnet taget, får den næste et tal efter sit, fx \"Emil 2\"."
+  },
+  {
     "id": 8,
     "date": "2027-01-02",
     "title": "Find spil, der er klar",
