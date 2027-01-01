@@ -123,7 +123,7 @@ function findPosition(chains: ChainRevealDto[], step: number) {
 
 export default function Reveal() {
   const navigate = useNavigate();
-  const { roomId, playerId, hostId, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
+  const { roomId, playerId, hostId, roomStatus, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
   const [chains, setChains] = useState<ChainRevealDto[]>([]);
   const { chainIndex, entryIndex } = findPosition(chains, revealStep ?? 0);
   const [loaded, setLoaded] = useState(false);
@@ -267,6 +267,14 @@ export default function Reveal() {
       }
     };
 
+    let hostMessage = 'Venter på at værten starter nyt spil...';
+    // Play again also sets DONE, but then there is a new room to follow the host into
+    if (!nextRoomCode) {
+      if (roomStatus === 'DONE') hostMessage = 'Værten har afsluttet spillet.';
+      // The others can only turn the cards while the host is gone
+      else if (canAdvanceReveal) hostMessage = 'Værten er væk lige nu.';
+    }
+
     return (
       <div className="clay-bg flex flex-col items-center justify-center p-4">
         <div className="clay-card p-8 text-center max-w-md">
@@ -297,7 +305,7 @@ export default function Reveal() {
               </>
             ) : (
               <>
-                <p className="text-warm-mid text-sm font-medium">Venter på at værten starter nyt spil...</p>
+                <p className="text-warm-mid text-sm font-medium">{hostMessage}</p>
                 <button
                   onClick={() => { clear(); navigate('/'); }}
                   className="clay-btn clay-btn-soft px-8 py-3 text-lg"
