@@ -23,4 +23,9 @@ export const metaPresets = {
     description: 'Se de vanvittige resultater og find ud af hvordan tegningerne og gættene udviklede sig!',
     url: '/reveal',
   },
+  news: {
+    title: 'Nyheder - Rygtet Går',
+    description: 'Se, hvad der er nyt i Rygtet Går.',
+    url: '/nyheder',
+  },
 }

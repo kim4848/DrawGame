@@ -6,6 +6,7 @@ import PublicLobby from './pages/PublicLobby';
 import Lobby from './pages/Lobby';
 import Play from './pages/Play';
 import Reveal from './pages/Reveal';
+import Nyheder from './pages/Nyheder';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Premium from './pages/Premium';
@@ -28,6 +29,7 @@ export default function App() {
               <Route path="/" element={<Home />} />
               <Route path="/join/:code" element={<Home />} />
               <Route path="/find-spil" element={<PublicLobby />} />
+              <Route path="/nyheder" element={<Nyheder />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/premium" element={<Premium />} />

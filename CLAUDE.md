@@ -39,6 +39,10 @@ The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx`
 
 There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
+## News
+
+A change the players can notice needs an entry at the top of `frontend/src/news.json`, in the same change as the feature: in Danish, written for players, without technical terms, and with an `id` one higher than the last. The page `/nyheder` shows the five newest, and the `id` decides who sees the dot in the menu. On pull requests `.github/workflows/news.yml` fails if `frontend/src`, `frontend/index.html` or `frontend/public` changed without a new entry. If the players cannot notice the change, write `Ingen nyhed: <grund>` with a real reason on its own line in a commit message. Run it locally with `node scripts/check-news.mjs`, and its tests with `node --test scripts/check-news.test.mjs`. Changes in `backend` are not checked, so remember those yourself.
+
 ## Architecture
 
 Two Docker containers behind Cosmos Server (reverse proxy + SSL):
