@@ -18,7 +18,7 @@ export default function Play() {
   const navigate = useNavigate();
   const {
     roomId, playerId, roomStatus, currentRound, totalRounds, roundType,
-    assignment, hasSubmitted, drawTimer, guessTimer, wordPackId
+    assignment, hasSubmitted, drawTimer, guessTimer, wordPackId, players
   } = useGameStore();
 
   const [submitting, setSubmitting] = useState(false);
@@ -152,12 +152,21 @@ export default function Play() {
   }, [isSubmitted, submitting, roundType, handleWordSubmit, handleDrawSubmit, handleGuessSubmit, guessInput]);
 
   if (isSubmitted) {
+    // Right after submitting, the last poll still lists this player as missing
+    const missingNames = players
+      .filter((p) => !p.hasSubmitted && p.id !== playerId)
+      .map((p) => p.name)
+      .join(', ');
+
     return (
       <div className="clay-bg flex flex-col items-center justify-center p-4 min-h-screen">
         <div className="clay-card p-6 sm:p-8 text-center max-w-sm">
           <div className="text-4xl mb-4 animate-clay-bounce">&#9203;</div>
           <h2 className="font-heading text-xl sm:text-2xl font-semibold text-warm-dark">Venter på de andre spillere...</h2>
           <p className="text-warm-mid mt-2 text-sm sm:text-base">Runde {currentRound + 1} af {totalRounds}</p>
+          {missingNames && (
+            <p className="text-warm-dark font-medium mt-3 text-sm sm:text-base wrap-anywhere">Mangler: {missingNames}</p>
+          )}
           {!isConnected && (
             <p className="text-red-600 mt-3 text-xs">⚠️ Ingen forbindelse</p>
           )}
