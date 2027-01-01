@@ -1,5 +1,11 @@
 [
   {
+    "id": 7,
+    "date": "2027-01-02",
+    "title": "Find spil, der er klar",
+    "text": "\"Find spil\" viser nu kun spil, hvor værten er der."
+  },
+  {
     "id": 6,
     "date": "2027-01-02",
     "title": "Ryd op i lobbyen",

@@ -358,7 +358,7 @@ public class GameService
         if (room.HostId == playerId) return true;
 
         var host = players.FirstOrDefault(p => p.Id == room.HostId);
-        return host == null || (DateTime.UtcNow - _db.GetLastSeen(host)).TotalSeconds > 30;
+        return host == null || _db.IsAway(host);
     }
 
     // Static because each request has its own GameService

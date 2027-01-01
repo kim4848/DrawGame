@@ -269,13 +269,14 @@ public class DuckDbService : IDisposable
         return null;
     }
 
+    /// <summary>Public rooms that can be joined now. Rooms whose host is away are left out until the host is back.</summary>
     public async Task<List<PublicRoomDto>> GetPublicRooms()
     {
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = @"
             SELECT r.code, p.name as host_name,
                    (SELECT COUNT(*) FROM players WHERE room_id = r.id) as current_players,
-                   r.min_players, r.max_players, r.status
+                   r.min_players, r.max_players, r.status, p.id, p.last_seen_at
             FROM rooms r
             JOIN players p ON r.host_id = p.id
             WHERE r.is_public = true
@@ -287,6 +288,8 @@ public class DuckDbService : IDisposable
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
+            if (IsAway(new Player { Id = reader.GetString(6), LastSeenAt = reader.GetDateTime(7) })) continue;
+
             rooms.Add(new PublicRoomDto(
                 RoomCode: reader.GetString(0),
                 HostName: reader.GetString(1),
@@ -501,6 +504,8 @@ public class DuckDbService : IDisposable
     /// <summary>Includes updates that are not in the database or the player cache yet.</summary>
     public DateTime GetLastSeen(Player player) =>
         _lastSeen.TryGetValue(player.Id, out var latest) && latest.At > player.LastSeenAt ? latest.At : player.LastSeenAt;
+
+    public bool IsAway(Player player) => (DateTime.UtcNow - GetLastSeen(player)).TotalSeconds > 30;
 
     /// <summary>Saves new times in one batch, and forgets those that were saved a while ago.</summary>
     public async Task FlushLastSeen(DateTime now)
