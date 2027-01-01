@@ -66,6 +66,7 @@ export function useRoomPoll() {
           }
         }
       } catch {
+        if (!active) return; // The player has left the page while waiting for an answer
         consecutiveErrorsRef.current++;
 
         if (consecutiveErrorsRef.current === 1) {

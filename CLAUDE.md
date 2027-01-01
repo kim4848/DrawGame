@@ -44,7 +44,7 @@ There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend b
 Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 
 - **Backend** (`backend/Hearsay.Api`) — .NET 10 Minimal API, DuckDB for state, Azure Blob Storage for drawing PNGs. `Endpoints/` are thin route mappings; `GameService` holds the game logic; `DuckDbService` holds all SQL.
-- **Frontend** (`frontend/src`) — React 19 + TypeScript + Vite + Tailwind 4 + Zustand, served by nginx on port 8083, which also proxies `/api/` to `backend:5000`. All API calls go through `api.ts` using same-origin relative URLs.
+- **Frontend** (`frontend/src`) — React 19 + TypeScript + Vite + Tailwind 4 + Zustand, served by nginx on port 8083, which also proxies `/api/` to `backend:5000`. All API calls go through `api.ts` using same-origin relative URLs. Use `fetchWithTimeout` there, not `fetch`, so a call without an answer cannot lock the page (10s, 30s for drawings).
 
 ### Game flow
 
