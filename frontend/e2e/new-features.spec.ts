@@ -185,9 +185,10 @@ test.describe('Undo/Redo', () => {
     const box = await canvas.boundingBox();
 
     // Draw a stroke
-    await canvas.dispatchEvent('mousedown', { clientX: box!.x + 50, clientY: box!.y + 50 });
-    await canvas.dispatchEvent('mousemove', { clientX: box!.x + 150, clientY: box!.y + 150 });
-    await canvas.dispatchEvent('mouseup', {});
+    await host.mouse.move(box!.x + 50, box!.y + 50);
+    await host.mouse.down();
+    await host.mouse.move(box!.x + 150, box!.y + 150);
+    await host.mouse.up();
 
     // Undo should now be enabled
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
@@ -205,9 +206,10 @@ test.describe('Undo/Redo', () => {
     const box = await canvas.boundingBox();
 
     // Draw a stroke
-    await canvas.dispatchEvent('mousedown', { clientX: box!.x + 50, clientY: box!.y + 50 });
-    await canvas.dispatchEvent('mousemove', { clientX: box!.x + 150, clientY: box!.y + 150 });
-    await canvas.dispatchEvent('mouseup', {});
+    await host.mouse.move(box!.x + 50, box!.y + 50);
+    await host.mouse.down();
+    await host.mouse.move(box!.x + 150, box!.y + 150);
+    await host.mouse.up();
 
     const undoBtn = host.getByRole('button', { name: 'Fortryd' });
     const redoBtn = host.getByRole('button', { name: 'Gendan' });
@@ -236,9 +238,10 @@ test.describe('Undo/Redo', () => {
     const box = await canvas.boundingBox();
 
     // Draw a stroke
-    await canvas.dispatchEvent('mousedown', { clientX: box!.x + 50, clientY: box!.y + 50 });
-    await canvas.dispatchEvent('mousemove', { clientX: box!.x + 150, clientY: box!.y + 150 });
-    await canvas.dispatchEvent('mouseup', {});
+    await host.mouse.move(box!.x + 50, box!.y + 50);
+    await host.mouse.down();
+    await host.mouse.move(box!.x + 150, box!.y + 150);
+    await host.mouse.up();
 
     // Clear
     await openToolMenu(host);
