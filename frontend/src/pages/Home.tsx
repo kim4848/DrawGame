@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
@@ -20,7 +20,9 @@ export default function Home() {
   const showContinue = !urlCode || urlCode.toUpperCase() === roomCode;
 
   const [name, setName] = useState('');
-  const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || removedFromRoom || '');
+  const [typedCode, setTypedCode] = useState((!urlCode && removedFromRoom) || '');
+  // The front page and the link page share this component, so the code from a link must not be kept as typed
+  const joinCode = urlCode?.toUpperCase() ?? typedCode;
   const [loading, setLoading] = useState(false);
   const [showHow, setShowHow] = useState(false);
   const [isPublic, setIsPublic] = useState(false);
@@ -191,7 +193,7 @@ export default function Home() {
         <input
           type="text"
           value={joinCode}
-          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+          onChange={(e) => setTypedCode(e.target.value.toUpperCase())}
           placeholder="Indtast rumkode"
           className="clay-input w-full px-4 py-3 text-base sm:text-lg tracking-widest text-center uppercase font-heading font-bold"
           maxLength={6}
@@ -207,6 +209,17 @@ export default function Home() {
         >
           Deltag i spil
         </button>
+
+        {urlCode && (
+          <p className="text-center">
+            <Link
+              to="/"
+              className="inline-flex items-center min-h-[44px] px-4 text-sm font-semibold underline text-warm-mid hover:text-warm-dark"
+            >
+              Opret eller find et andet spil
+            </Link>
+          </p>
+        )}
 
         <AdBanner />
       </div>
