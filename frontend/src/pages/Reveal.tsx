@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError, advanceReveal, getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
+import { ApiError, advanceReveal, getRevealData, markDone, playAgain, generateOgImage } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import { addToast } from '../store/toastStore';
@@ -10,6 +10,7 @@ import { setGameContext } from '../config/sentry';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import { joinRoomOnce } from '../utils/joinRoomOnce';
 
 const MISSING_DRAWING_TEXT = 'Ingen tegning';
 
@@ -121,18 +122,6 @@ function findPosition(chains: ChainRevealDto[], step: number) {
   return { chainIndex, entryIndex };
 }
 
-/** The id to join a room with. It is kept for the tab, so that a new attempt, also after a reload, is the same player. */
-function getJoinId(roomCode: string) {
-  const key = `joinId:${roomCode}`;
-  let id = sessionStorage.getItem(key);
-  if (!id) {
-    // crypto.randomUUID only works on HTTPS and localhost
-    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    sessionStorage.setItem(key, id);
-  }
-  return id;
-}
-
 export default function Reveal() {
   const navigate = useNavigate();
   const { roomId, playerId, hostId, roomStatus, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
@@ -223,7 +212,7 @@ export default function Reveal() {
     const myName = players.find((p) => p.id === playerId)?.name;
     if (!myName) return;
 
-    joinRoom(nextRoomCode, myName, getJoinId(nextRoomCode)).then((res) => {
+    joinRoomOnce(nextRoomCode, myName).then((res) => {
       // The player may have left for the front page while waiting
       if (useGameStore.getState().playerId !== playerId) return;
       setPlayer(res.playerId);

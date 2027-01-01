@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getPublicRooms, joinRoom } from '../api';
+import { getPublicRooms } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
 import AdBanner from '../components/AdBanner';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import { joinRoomOnce } from '../utils/joinRoomOnce';
 import type { PublicRoomDto } from '../types';
 
 export default function PublicLobby() {
@@ -49,7 +50,7 @@ export default function PublicLobby() {
     setLoading(true);
 
     try {
-      const res = await joinRoom(roomCode, name.trim());
+      const res = await joinRoomOnce(roomCode, name.trim());
       setPlayer(res.playerId);
       setRoom(res.roomId, roomCode);
       setHostId('');

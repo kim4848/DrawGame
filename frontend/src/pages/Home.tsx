@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { createRoom, joinRoom } from '../api';
+import { createRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
 import ContinueGame from '../components/ContinueGame';
@@ -10,6 +10,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import { joinRoomOnce } from '../utils/joinRoomOnce';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -59,7 +60,7 @@ export default function Home() {
     if (!name.trim() || !joinCode.trim()) return;
     setLoading(true);
     try {
-      const res = await joinRoom(joinCode.trim().toUpperCase(), name.trim());
+      const res = await joinRoomOnce(joinCode.trim().toUpperCase(), name.trim());
       setPlayer(res.playerId);
       setRoom(res.roomId, joinCode.trim().toUpperCase());
       setHostId('');
