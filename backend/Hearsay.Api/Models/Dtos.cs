@@ -17,6 +17,8 @@ public record RejoinResponse(string RoomId, string Status);
 
 public record StartGameRequest(string PlayerId, int? DrawTimer = null, int? GuessTimer = null, string? WordPackId = null);
 
+public record RemovePlayerRequest(string HostId, string PlayerId);
+
 public record SubmitRequest(string PlayerId, string ChainId, int Round, string Type, string Content);
 
 public record PlayerDto(string Id, string Name, bool HasSubmitted, bool IsActive);
@@ -40,7 +42,8 @@ public record PollResponse(
     int? MinPlayers = null,
     int? MaxPlayers = null,
     int RevealStep = 0,
-    bool CanAdvanceReveal = false
+    bool CanAdvanceReveal = false,
+    bool Removed = false
 );
 
 public record RoomStateResponse(string RoomId, string Code, string Status, string HostId, List<PlayerDto> Players);

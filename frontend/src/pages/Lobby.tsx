@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { startGame } from '../api';
+import { removePlayer, startGame } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import WordPackSelector from '../components/WordPackSelector';
+import ConfirmModal from '../components/ConfirmModal';
 import AdBanner from '../components/AdBanner';
 import { setGameContext } from '../config/sentry';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import type { PlayerDto } from '../types';
 
 export default function Lobby() {
   const navigate = useNavigate();
@@ -40,6 +42,10 @@ export default function Lobby() {
   const [timerPreset, setTimerPreset] = useState<'short' | 'normal' | 'long'>('normal');
   const [showTimerSettings, setShowTimerSettings] = useState(false);
   const [selectedWordPackId, setSelectedWordPackId] = useState<string | undefined>();
+
+  const [askingToRemove, setAskingToRemove] = useState<PlayerDto | null>(null);
+  // Kept until the player disappears from the list with the next poll
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const siteUrl = import.meta.env.VITE_PUBLIC_SITE_URL || window.location.origin;
   const shareLink = `${siteUrl}/join/${roomCode}`;
@@ -79,6 +85,18 @@ export default function Lobby() {
       analytics.spilStartet(players.length, players.length);
     } catch (e: unknown) {
       addToast((e instanceof Error && e.message) || 'Kunne ikke starte spillet.', 'error');
+    }
+  };
+
+  const handleRemove = async () => {
+    if (!roomId || !playerId || !askingToRemove) return;
+    setAskingToRemove(null);
+    setRemovingId(askingToRemove.id);
+    try {
+      await removePlayer(roomId, playerId, askingToRemove.id);
+    } catch (e: unknown) {
+      addToast(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Kunne ikke fjerne spilleren. Prøv igen.', 'error');
+      setRemovingId(null);
     }
   };
 
@@ -129,6 +147,16 @@ export default function Lobby() {
               <span className="font-medium text-sm sm:text-base truncate">{p.name}</span>
               {p.id === hostId && (
                 <span className="ml-auto text-xs text-coral font-heading font-bold shrink-0">Vært</span>
+              )}
+              {isHost && p.id !== hostId && (
+                <button
+                  onClick={() => setAskingToRemove(p)}
+                  disabled={removingId === p.id}
+                  aria-label={`Fjern ${p.name}`}
+                  className="ml-auto -my-2 -mr-2 min-h-[44px] px-3 shrink-0 text-sm font-semibold underline text-warm-mid hover:text-warm-dark disabled:no-underline"
+                >
+                  {removingId === p.id ? 'Fjerner...' : 'Fjern'}
+                </button>
               )}
             </li>
           ))}
@@ -189,6 +217,14 @@ export default function Lobby() {
         <p className="text-warm-mid text-base sm:text-lg font-medium text-center px-4">Venter på at værten starter spillet...</p>
       )}
       </div>
+      <ConfirmModal
+        isOpen={askingToRemove !== null}
+        title={`Fjern ${askingToRemove?.name}?`}
+        message="Spilleren kan komme ind igen med linket."
+        confirmText="Fjern"
+        onConfirm={handleRemove}
+        onCancel={() => setAskingToRemove(null)}
+      />
     </>
   );
 }
