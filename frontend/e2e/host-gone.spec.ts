@@ -101,4 +101,39 @@ test.describe('End screen without the host', () => {
 
     await closeAll();
   });
+
+  test('a player who could not follow can try again and only joins once', async ({ browser }) => {
+    const { pages: [host, jonas], closeAll } = await openEndScreen(browser, ['Mette', 'Jonas']);
+
+    // First the request is lost, then only the answer, and then it works
+    let attempts = 0;
+    await jonas.route('**/api/rooms/*/join', async (route) => {
+      attempts++;
+      if (attempts === 1) return route.abort();
+      if (attempts === 2) {
+        expect((await route.fetch()).ok()).toBe(true);
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    await host.getByRole('button', { name: 'Spil igen' }).click();
+    await expect(host).toHaveURL('/lobby');
+    const retry = jonas.getByRole('button', { name: 'Prøv igen' });
+    for (const attempt of [1, 2]) {
+      await expect(retry).toBeEnabled(WITHIN);
+      expect(attempts).toBe(attempt);
+      await expect(jonas.getByText('Du kom ikke med i det nye spil.')).toBeVisible();
+      await expect(jonas.getByText(WAITING)).toHaveCount(0);
+      await retry.click();
+    }
+
+    await expect(jonas).toHaveURL('/lobby', WITHIN);
+    await expect(host.getByText('Jonas', { exact: true })).toHaveCount(1, WITHIN);
+    const code = await host.evaluate(() => localStorage.getItem('myRoomCode'));
+    const room = await (await host.request.get(`/api/rooms/${code}`)).json();
+    expect(room.players.map((p: { name: string }) => p.name)).toEqual(['Mette', 'Jonas']);
+
+    await closeAll();
+  });
 });

@@ -8,7 +8,8 @@ public record CreateRoomRequest(
 );
 public record CreateRoomResponse(string RoomId, string RoomCode, string PlayerId);
 
-public record JoinRoomRequest(string Name);
+/// <param name="PlayerId">Chosen by the client, so that it can repeat a join whose answer was lost without joining twice.</param>
+public record JoinRoomRequest(string Name, string? PlayerId = null);
 public record JoinRoomResponse(string RoomId, string PlayerId);
 
 public record RejoinRequest(string PlayerId);

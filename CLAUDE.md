@@ -99,7 +99,7 @@ GET    /api/word-packs/{id}/random-word — Random word from pack
 
 # Game
 POST   /api/rooms                    — Create room
-POST   /api/rooms/{code}/join        — Join room (LOBBY only)
+POST   /api/rooms/{code}/join        — Join room (LOBBY only; a repeated `playerId` returns the same player)
 POST   /api/rooms/{code}/rejoin      — Reconnect an existing player
 GET    /api/rooms/{code}             — Room state
 POST   /api/rooms/{id}/start         — Host starts game (timers, word pack)

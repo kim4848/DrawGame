@@ -48,7 +48,11 @@ public class GameService
         return (room, player);
     }
 
-    public async Task<(Room Room, Player Player)?> JoinRoom(string code, string playerName)
+    /// <summary>Whether the id has the same format as the ones made here.</summary>
+    public static bool IsPlayerId(string id) =>
+        Guid.TryParseExact(id, "N", out var guid) && guid.ToString("N") == id;
+
+    public async Task<(Room Room, Player Player)?> JoinRoom(string code, string playerName, string? playerId = null)
     {
         var room = await _db.GetRoomByCode(code);
         if (room == null || room.Status != "LOBBY")
@@ -62,18 +66,21 @@ public class GameService
                 return null;
         }
 
-        var playerId = Guid.NewGuid().ToString("N");
         var player = new Player
         {
-            Id = playerId,
+            Id = playerId ?? Guid.NewGuid().ToString("N"),
             RoomId = room.Id,
             Name = playerName,
             LastSeenAt = DateTime.UtcNow,
             JoinedAt = DateTime.UtcNow
         };
 
-        await _db.AddPlayer(player);
-        return (room, player);
+        if (await _db.AddPlayer(player))
+            return (room, player);
+
+        // The same join arrived twice at once, and the other one was first
+        var existing = await _db.GetPlayerById(player.Id);
+        return existing?.RoomId == room.Id ? (room, existing) : null;
     }
 
     public async Task<bool> StartGame(string roomId, string playerId, int? drawTimer = null, int? guessTimer = null, string? wordPackId = null)

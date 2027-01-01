@@ -22,8 +22,23 @@ public static class RoomsEndpoints
             if (string.IsNullOrWhiteSpace(req.Name))
                 return Results.BadRequest(new { error = "Name is required" });
 
-            // Check if room exists and is in LOBBY state
+            if (req.PlayerId != null && !GameService.IsPlayerId(req.PlayerId))
+                return Results.BadRequest(new { error = "Ugyldigt spiller-id." });
+
             var room = await db.GetRoomByCode(code.ToUpperInvariant());
+
+            // The player may have joined already without getting the answer, and the game may have started since
+            var joined = req.PlayerId == null ? null : await db.GetPlayerById(req.PlayerId);
+            if (joined != null)
+            {
+                if (joined.RoomId != room?.Id)
+                    return Results.BadRequest(new { error = "Spilleren er allerede med i et andet rum." });
+
+                await db.UpdateLastSeen(joined.Id);
+                return Results.Ok(new JoinRoomResponse(joined.RoomId, joined.Id));
+            }
+
+            // Check if room exists and is in LOBBY state
             if (room == null || room.Status != "LOBBY")
             {
                 logger.LogWarning("Room not found or game in progress: {RoomCode}", code);
@@ -41,7 +56,7 @@ public static class RoomsEndpoints
                 }
             }
 
-            var result = await game.JoinRoom(code.ToUpperInvariant(), req.Name.Trim());
+            var result = await game.JoinRoom(code.ToUpperInvariant(), req.Name.Trim(), req.PlayerId);
             if (result == null)
             {
                 logger.LogWarning("Failed to join room: {RoomCode}", code);

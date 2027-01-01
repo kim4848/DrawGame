@@ -397,21 +397,23 @@ public class DuckDbService : IDisposable
 
     // Player operations
 
-    public async Task AddPlayer(Player player)
+    /// <summary>Returns false, and changes nothing, if the id is already taken.</summary>
+    public async Task<bool> AddPlayer(Player player)
     {
         await _writeLock.WaitAsync();
         try
         {
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at)";
+            cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at) ON CONFLICT DO NOTHING";
             cmd.Parameters.Add(new DuckDBParameter("id", player.Id));
             cmd.Parameters.Add(new DuckDBParameter("room_id", player.RoomId));
             cmd.Parameters.Add(new DuckDBParameter("name", player.Name));
             cmd.Parameters.Add(new DuckDBParameter("user_id", (object?)player.UserId ?? DBNull.Value));
             cmd.Parameters.Add(new DuckDBParameter("last_seen_at", player.LastSeenAt));
             cmd.Parameters.Add(new DuckDBParameter("joined_at", player.JoinedAt));
-            await cmd.ExecuteNonQueryAsync();
+            var added = await cmd.ExecuteNonQueryAsync() > 0;
             _cache.Remove($"players:{player.RoomId}");
+            return added;
         }
         finally
         {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { advanceReveal, getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
+import { ApiError, advanceReveal, getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import { addToast } from '../store/toastStore';
@@ -121,6 +121,18 @@ function findPosition(chains: ChainRevealDto[], step: number) {
   return { chainIndex, entryIndex };
 }
 
+/** The id to join a room with. It is kept for the tab, so that a new attempt, also after a reload, is the same player. */
+function getJoinId(roomCode: string) {
+  const key = `joinId:${roomCode}`;
+  let id = sessionStorage.getItem(key);
+  if (!id) {
+    // crypto.randomUUID only works on HTTPS and localhost
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem(key, id);
+  }
+  return id;
+}
+
 export default function Reveal() {
   const navigate = useNavigate();
   const { roomId, playerId, hostId, roomStatus, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
@@ -130,6 +142,7 @@ export default function Reveal() {
   const [advancing, setAdvancing] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [starting, setStarting] = useState(false);
+  const [followState, setFollowState] = useState<'ok' | 'failed' | 'retrying'>('ok');
   const [exporting, setExporting] = useState(false);
   const [ogImageUrl, setOgImageUrl] = useState<string | undefined>();
 
@@ -202,7 +215,7 @@ export default function Reveal() {
   }, [roomId, playerId]);
 
   // Non-host: auto-join new room when host starts play-again
-  useEffect(() => {
+  const followHost = useCallback(() => {
     if (!nextRoomCode || !playerId) return;
     const isHost = playerId === hostId;
     if (isHost) return;
@@ -210,15 +223,21 @@ export default function Reveal() {
     const myName = players.find((p) => p.id === playerId)?.name;
     if (!myName) return;
 
-    joinRoom(nextRoomCode, myName).then((res) => {
+    joinRoom(nextRoomCode, myName, getJoinId(nextRoomCode)).then((res) => {
+      // The player may have left for the front page while waiting
+      if (useGameStore.getState().playerId !== playerId) return;
       setPlayer(res.playerId);
       setRoom(res.roomId, nextRoomCode);
       setHostId('');
       navigate('/lobby');
-    }).catch(() => {
-      addToast('Kunne ikke deltage i nyt spil.', 'error');
+    }).catch((e: unknown) => {
+      if (useGameStore.getState().playerId !== playerId) return;
+      // The server explains a refusal in Danish, for example when the new game has started
+      addToast(e instanceof ApiError && e.status < 500 ? e.message : 'Kunne ikke deltage i nyt spil.', 'error');
+      setFollowState('failed');
     });
   }, [nextRoomCode, playerId, hostId, players, navigate, setPlayer, setRoom, setHostId]);
+  useEffect(followHost, [followHost]);
 
   // The others do not press anything, so a new card could otherwise appear below the screen
   const showNewestCard = useCallback(() => actionsRef.current?.scrollIntoView({ block: 'nearest' }), []);
@@ -268,6 +287,7 @@ export default function Reveal() {
     };
 
     let hostMessage = 'Venter på at værten starter nyt spil...';
+    if (followState !== 'ok') hostMessage = 'Du kom ikke med i det nye spil.';
     // Play again also sets DONE, but then there is a new room to follow the host into
     if (!nextRoomCode) {
       if (roomStatus === 'DONE') hostMessage = 'Værten har afsluttet spillet.';
@@ -306,6 +326,15 @@ export default function Reveal() {
             ) : (
               <>
                 <p className="text-warm-mid text-sm font-medium">{hostMessage}</p>
+                {followState !== 'ok' && (
+                  <button
+                    onClick={() => { setFollowState('retrying'); followHost(); }}
+                    disabled={followState === 'retrying'}
+                    className="clay-btn clay-btn-primary px-8 py-3 text-lg"
+                  >
+                    {followState === 'retrying' ? 'Prøver igen...' : 'Prøv igen'}
+                  </button>
+                )}
                 <button
                   onClick={() => { clear(); navigate('/'); }}
                   className="clay-btn clay-btn-soft px-8 py-3 text-lg"

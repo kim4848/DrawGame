@@ -44,11 +44,12 @@ export async function createRoom(
   return json(res);
 }
 
-export async function joinRoom(code: string, name: string): Promise<JoinRoomResponse> {
+/** With a playerId (32 random hex digits), the same join can be sent again without joining twice. */
+export async function joinRoom(code: string, name: string, playerId?: string): Promise<JoinRoomResponse> {
   const res = await fetch(`${BASE}/api/rooms/${code}/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, playerId }),
   });
   return json(res);
 }
