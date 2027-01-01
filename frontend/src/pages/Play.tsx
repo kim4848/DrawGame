@@ -21,11 +21,12 @@ export default function Play() {
     assignment, hasSubmitted, drawTimer, guessTimer, wordPackId, players
   } = useGameStore();
 
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingRound, setSubmittingRound] = useState<number | null>(null);
   const [wordInput, setWordInput] = useState('');
   const [wordEmoji, setWordEmoji] = useState('');
   const [guessInput, setGuessInput] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  // Remembered per round, since the answer can arrive after the next round has begun
+  const [submittedRound, setSubmittedRound] = useState<number | null>(null);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
 
@@ -88,52 +89,54 @@ export default function Play() {
   const [lastResetRound, setLastResetRound] = useState(currentRound);
   if (lastResetRound !== currentRound) {
     setLastResetRound(currentRound);
-    setSubmitted(false);
     setWordInput('');
     setWordEmoji('');
     setGuessInput('');
-    setSubmitting(false);
   }
 
-  const isSubmitted = submitted || hasSubmitted;
+  const isSubmitted = submittedRound === currentRound || hasSubmitted;
+  const submitting = submittingRound === currentRound;
+
+  const handleSubmitError = useCallback((round: number, message: string) => {
+    if (useGameStore.getState().currentRound !== round) return;
+    addToast(message, 'error');
+    setSubmittingRound(null);
+  }, []);
 
   const handleWordSubmit = useCallback(async () => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       const content = wordInput.trim() || '(intet ord)';
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'WORD', content);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, wordInput, submitting]);
+  }, [roomId, playerId, assignment, currentRound, wordInput, submitting, handleSubmitError]);
 
   const handleDrawSubmit = useCallback(async (blob: Blob) => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       const blobUrl = await uploadDrawing(roomId, assignment.chainId, currentRound, blob);
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'DRAW', blobUrl);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende tegning. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende tegning. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, submitting]);
+  }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
   const handleGuessSubmit = useCallback(async (guess: string) => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'GUESS', guess);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende gæt. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende gæt. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, submitting]);
+  }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
   const handleTimerExpire = useCallback(() => {
     if (isSubmitted || submitting) return;
