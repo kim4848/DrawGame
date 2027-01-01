@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { createRoom, joinRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
+import ContinueGame from '../components/ContinueGame';
 import DrawingCarousel from '../components/DrawingCarousel';
 import AdBanner from '../components/AdBanner';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -13,7 +14,9 @@ import { analytics } from '../utils/analytics';
 export default function Home() {
   const navigate = useNavigate();
   const { code: urlCode } = useParams<{ code: string }>();
-  const { setPlayer, setRoom, setHostId } = useGameStore();
+  const { playerId, roomCode, setPlayer, setRoom, setHostId } = useGameStore();
+  // A link to another room is for joining that room
+  const showContinue = !urlCode || urlCode.toUpperCase() === roomCode;
 
   const [name, setName] = useState('');
   const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || '');
@@ -83,6 +86,10 @@ export default function Home() {
       >
         Hvordan spiller man?
       </button>
+
+      {showContinue && playerId && roomCode && (
+        <ContinueGame key={playerId} roomCode={roomCode} playerId={playerId} />
+      )}
 
       <DrawingCarousel />
 

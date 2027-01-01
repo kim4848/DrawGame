@@ -1,40 +1,9 @@
-import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-
-const ENTRY_TYPES = ['WORD', 'DRAW', 'GUESS', 'DRAW', 'GUESS'];
-
-/** Plays a whole game through the API, since these tests are only about the reveal. */
-async function playToReveal(request: APIRequestContext, names: string[]) {
-  const post = async (url: string, data: object) => {
-    const res = await request.post(url, { data });
-    expect(res.ok(), `${url}: ${await res.text()}`).toBe(true);
-    return res.json();
-  };
-
-  const room = await post('/api/rooms', { name: names[0] });
-  const playerIds: string[] = [room.playerId];
-  for (const name of names.slice(1)) {
-    playerIds.push((await post(`/api/rooms/${room.roomCode}/join`, { name })).playerId);
-  }
-  await post(`/api/rooms/${room.roomId}/start`, { playerId: room.playerId });
-
-  for (let round = 0; round <= names.length; round++) {
-    for (const playerId of playerIds) {
-      const poll = await (await request.get(`/api/rooms/${room.roomId}/poll?playerId=${playerId}`)).json();
-      await post(`/api/rooms/${room.roomId}/submit`, {
-        playerId,
-        chainId: poll.assignment.chainId,
-        round,
-        type: ENTRY_TYPES[round],
-        content: ENTRY_TYPES[round] === 'DRAW' ? '(tom tegning)' : `tekst ${round}`,
-      });
-    }
-  }
-  return { roomId: room.roomId as string, roomCode: room.roomCode as string, playerIds };
-}
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { playThroughApi } from './helpers';
 
 async function openReveal(browser: Browser, names: string[]) {
   const request = (await browser.newContext()).request;
-  const game = await playToReveal(request, names);
+  const game = await playThroughApi(request, names, 'REVEAL');
   const pages = await Promise.all(game.playerIds.map(async (playerId, i) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 760 } });
     await context.addInitScript(([roomId, roomCode, id, hostId]) => {
