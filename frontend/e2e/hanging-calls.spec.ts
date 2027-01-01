@@ -147,6 +147,24 @@ test.describe('Calls without an answer', () => {
     await expect(page.getByText('Venter på de andre spillere...')).toBeVisible();
   });
 
+  test('"Spil igen" leads to the same room when the first answer was lost', async ({ page, request }) => {
+    const game = await playThroughApi(request, names, 'REVEAL');
+    const hostId = game.playerIds[0];
+    for (let step = 0; step < 6; step++) {
+      await request.post(`/api/rooms/${game.roomId}/reveal/next`, { data: { playerId: hostId, step } });
+    }
+    await openAs(page, game, 0, '/reveal');
+    await hangOnce(page, '**/play-again', { reachesServer: true });
+    const button = page.getByRole('button', { name: 'Spil igen' });
+
+    await button.click();
+    await expect(page.getByText('Serveren svarer ikke. Prøv igen.')).toBeVisible({ timeout: 15000 });
+    const poll = await (await request.get(`/api/rooms/${game.roomId}/poll?playerId=${game.playerIds[1]}`)).json();
+    await button.click();
+    await expect(page).toHaveURL('/lobby');
+    await expect(page.getByTestId('room-code')).toHaveText(poll.nextRoomCode);
+  });
+
   test('a slow upload is not cut off', async ({ page, request }) => {
     const game = await playThroughApi(request, names, 'ACTIVE');
     await submitWord(request, game, 0);

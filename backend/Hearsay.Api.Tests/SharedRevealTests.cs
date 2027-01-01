@@ -135,6 +135,33 @@ public class SharedRevealTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task PlayAgain_WhenRepeated_GivesTheSameRoomAndPlayer()
+    {
+        var game = await CreateFinishedGame(cardsShown: true);
+        var first = await ReadPlayAgain(await PlayAgain(game));
+
+        Assert.Equal(first, await ReadPlayAgain(await PlayAgain(game)));
+        Assert.Equal(first.RoomCode, (await Poll(game, game.OtherId)).NextRoomCode);
+
+        var asOther = await _client.PostAsJsonAsync($"/api/rooms/{game.RoomId}/play-again", new PlayAgainRequest(game.OtherId));
+        await AssertRejected(asOther, "Kunne ikke starte nyt spil.");
+    }
+
+    [Fact]
+    public async Task PlayAgain_WhenPressedManyTimesAtOnce_GivesOneRoom()
+    {
+        for (var i = 0; i < 25; i++)
+        {
+            var game = await CreateFinishedGame(cardsShown: true);
+
+            var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PlayAgain(game)));
+
+            var room = Assert.Single((await Task.WhenAll(responses.Select(ReadPlayAgain))).Distinct());
+            Assert.Equal(room.PlayerId, Assert.Single(await _db.GetPlayersByRoom(room.RoomId)).Id);
+        }
+    }
+
+    [Fact]
     public async Task Reveal_ReturnsChainsInPlayerOrder()
     {
         var game = await CreateFinishedGame(otherPlayers: 3, reverseChains: true);
@@ -193,7 +220,8 @@ public class SharedRevealTests : IClassFixture<TestWebApplicationFactory>
     private record Game(string RoomId, string HostId, string OtherId);
 
     private async Task<Game> CreateFinishedGame(
-        TimeSpan hostSeen = default, int otherPlayers = 1, string status = "REVEAL", bool reverseChains = false)
+        TimeSpan hostSeen = default, int otherPlayers = 1, string status = "REVEAL", bool reverseChains = false,
+        bool cardsShown = false)
     {
         var id = Guid.NewGuid().ToString("N");
         var game = new Game(id, id + "-host", id + "-p");
@@ -211,6 +239,8 @@ public class SharedRevealTests : IClassFixture<TestWebApplicationFactory>
         if (reverseChains) playerIds.Reverse();
         foreach (var playerId in playerIds)
             await AddChain(_db, id, playerId);
+        for (var step = 0; cardsShown && step < CardCount; step++)
+            await _db.AdvanceReveal(id, step);
         return game;
     }
 
@@ -240,6 +270,12 @@ public class SharedRevealTests : IClassFixture<TestWebApplicationFactory>
 
     private Task<HttpResponseMessage> PlayAgain(Game game) =>
         _client.PostAsJsonAsync($"/api/rooms/{game.RoomId}/play-again", new PlayAgainRequest(game.HostId));
+
+    private static async Task<PlayAgainResponse> ReadPlayAgain(HttpResponseMessage response)
+    {
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<PlayAgainResponse>())!;
+    }
 
     private async Task<PollResponse> Poll(Game game, string playerId) =>
         (await _client.GetFromJsonAsync<PollResponse>($"/api/rooms/{game.RoomId}/poll?playerId={playerId}"))!;

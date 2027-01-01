@@ -361,6 +361,13 @@ public class GameService
         return host == null || (DateTime.UtcNow - _db.GetLastSeen(host)).TotalSeconds > 30;
     }
 
+    // Static because each request has its own GameService
+    private static readonly SemaphoreSlim PlayAgainLock = new(1, 1);
+
+    /// <summary>
+    /// Creates the room for the next game. Repeated calls give the same room, so the group is not split
+    /// when the host tries again.
+    /// </summary>
     public async Task<(Room NewRoom, Player NewHostPlayer)?> PlayAgain(string oldRoomId, string playerId)
     {
         var oldRoom = await _db.GetRoomById(oldRoomId);
@@ -378,15 +385,32 @@ public class GameService
         var hostPlayer = await _db.GetPlayerById(playerId);
         if (hostPlayer == null) return null;
 
-        // Create new room
-        var (newRoom, newHostPlayer) = await CreateRoom(hostPlayer.Name);
+        await PlayAgainLock.WaitAsync();
+        try
+        {
+            // Read by code, since GetRoomById can return a cached room from before the next one was created
+            var nextRoomCode = (await _db.GetRoomByCode(oldRoom.Code))?.NextRoomCode;
+            if (nextRoomCode != null)
+            {
+                var nextRoom = await _db.GetRoomByCode(nextRoomCode);
+                var nextHost = nextRoom == null ? null : await _db.GetPlayerById(nextRoom.HostId);
+                return nextHost == null ? null : (nextRoom!, nextHost);
+            }
 
-        // Link old room to new room and mark done
-        await _db.UpdateNextRoomCode(oldRoomId, newRoom.Code);
-        if (oldRoom.Status != "DONE")
-            await _db.UpdateRoomStatus(oldRoomId, "DONE");
+            // Create new room
+            var (newRoom, newHostPlayer) = await CreateRoom(hostPlayer.Name);
 
-        return (newRoom, newHostPlayer);
+            // Link old room to new room and mark done
+            await _db.UpdateNextRoomCode(oldRoomId, newRoom.Code);
+            if (oldRoom.Status != "DONE")
+                await _db.UpdateRoomStatus(oldRoomId, "DONE");
+
+            return (newRoom, newHostPlayer);
+        }
+        finally
+        {
+            PlayAgainLock.Release();
+        }
     }
 
     public async Task<RoomStateResponse?> GetRoomState(string code)
