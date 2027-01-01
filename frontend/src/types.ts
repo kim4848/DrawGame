@@ -25,6 +25,8 @@ export interface PollResponse {
   wordPackId: string | null;
   revealStep: number;
   canAdvanceReveal: boolean;
+  /** The host has removed this player from the room. */
+  removed: boolean;
 }
 
 export interface CreateRoomResponse {
