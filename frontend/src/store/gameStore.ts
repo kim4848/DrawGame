@@ -22,12 +22,15 @@ interface GameState {
   /** Cards everyone has moved past in the reveal, or null until the server has told us. */
   revealStep: number | null;
   canAdvanceReveal: boolean;
+  /** Code of the room the host has removed the player from, until they enter a room again. */
+  removedFromRoom: string | null;
 
   setPlayer: (id: string) => void;
   setRoom: (id: string, code: string) => void;
   setHostId: (id: string) => void;
   setRevealStep: (step: number) => void;
   updateFromPoll: (data: PollResponse) => void;
+  leaveAsRemoved: () => void;
   clear: () => void;
 }
 
@@ -40,7 +43,7 @@ function loadFromStorage() {
   };
 }
 
-export const useGameStore = create<GameState>((set) => ({
+export const useGameStore = create<GameState>((set, get) => ({
   ...loadFromStorage(),
   roomStatus: null,
   currentRound: 0,
@@ -56,6 +59,7 @@ export const useGameStore = create<GameState>((set) => ({
   wordPackId: null,
   revealStep: null,
   canAdvanceReveal: false,
+  removedFromRoom: null,
 
   setPlayer: (id) => {
     localStorage.setItem('myPlayerId', id);
@@ -74,6 +78,7 @@ export const useGameStore = create<GameState>((set) => ({
       nextRoomCode: null,
       revealStep: null,
       canAdvanceReveal: false,
+      removedFromRoom: null,
     });
   },
 
@@ -104,6 +109,13 @@ export const useGameStore = create<GameState>((set) => ({
     }));
   },
 
+  // The pages of a game lead to the front page when there is no room
+  leaveAsRemoved: () => {
+    const { roomCode, clear } = get();
+    clear();
+    set({ removedFromRoom: roomCode });
+  },
+
   clear: () => {
     localStorage.removeItem('myPlayerId');
     localStorage.removeItem('myRoomId');
@@ -128,6 +140,7 @@ export const useGameStore = create<GameState>((set) => ({
       wordPackId: null,
       revealStep: null,
       canAdvanceReveal: false,
+      removedFromRoom: null,
     });
   },
 }));

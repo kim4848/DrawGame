@@ -15,12 +15,12 @@ import { joinRoomOnce } from '../utils/joinRoomOnce';
 export default function Home() {
   const navigate = useNavigate();
   const { code: urlCode } = useParams<{ code: string }>();
-  const { playerId, roomCode, setPlayer, setRoom, setHostId } = useGameStore();
+  const { playerId, roomCode, removedFromRoom, setPlayer, setRoom, setHostId } = useGameStore();
   // A link to another room is for joining that room
   const showContinue = !urlCode || urlCode.toUpperCase() === roomCode;
 
   const [name, setName] = useState('');
-  const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || '');
+  const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || removedFromRoom || '');
   const [loading, setLoading] = useState(false);
   const [showHow, setShowHow] = useState(false);
   const [isPublic, setIsPublic] = useState(false);
@@ -90,6 +90,13 @@ export default function Home() {
 
       {showContinue && playerId && roomCode && (
         <ContinueGame key={playerId} roomCode={roomCode} playerId={playerId} />
+      )}
+
+      {removedFromRoom && (
+        <div className="clay-card w-full max-w-md px-4 py-3 mb-4 text-center" role="alert">
+          <p className="font-semibold text-warm-dark">Værten har fjernet dig fra rummet.</p>
+          <p className="text-warm-mid text-sm">Vil du med igen? Skriv dit navn, og tryk på "Deltag i spil".</p>
+        </div>
       )}
 
       <DrawingCarousel />

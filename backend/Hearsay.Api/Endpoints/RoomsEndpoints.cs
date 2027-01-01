@@ -91,6 +91,12 @@ public static class RoomsEndpoints
             return Results.Ok(state);
         });
 
+        app.MapPost("/api/rooms/{id}/remove-player", async (string id, RemovePlayerRequest req, GameService game) =>
+        {
+            var error = await game.RemovePlayer(id, req.HostId, req.PlayerId);
+            return error == null ? Results.Ok(new { ok = true }) : Results.BadRequest(new { error });
+        });
+
         app.MapPost("/api/rooms/{id}/start", async (string id, StartGameRequest req, GameService game, ILogger<GameService> logger) =>
         {
             var success = await game.StartGame(id, req.PlayerId, req.DrawTimer, req.GuessTimer, req.WordPackId);

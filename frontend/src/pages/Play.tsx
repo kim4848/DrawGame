@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { submitEntry, uploadDrawing, getRandomWordFromPack } from '../api';
+import { submitEntry, uploadDrawing, getRandomWordFromPack, getRoomState } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import DrawCanvas from '../components/DrawCanvas';
@@ -14,10 +14,12 @@ import { setGameContext } from '../config/sentry';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export default function Play() {
   const navigate = useNavigate();
   const {
-    roomId, playerId, roomStatus, currentRound, totalRounds, roundType,
+    roomId, roomCode, playerId, roomStatus, currentRound, totalRounds, roundType,
     assignment, hasSubmitted, drawTimer, guessTimer, wordPackId, players
   } = useGameStore();
 
@@ -27,6 +29,10 @@ export default function Play() {
   const [guessInput, setGuessInput] = useState('');
   // Remembered per round, since the answer can arrive after the next round has begun
   const [submittedRound, setSubmittedRound] = useState<number | null>(null);
+  const [expiredRound, setExpiredRound] = useState<number | null>(null);
+  const latestAttempt = useRef(0);
+  const lastAttemptFailed = useRef(false);
+  const errorShownForRound = useRef<number | null>(null);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
 
@@ -97,62 +103,106 @@ export default function Play() {
   const isSubmitted = submittedRound === currentRound || hasSubmitted;
   const submitting = submittingRound === currentRound;
 
-  const handleSubmitError = useCallback((round: number, message: string) => {
-    if (useGameStore.getState().currentRound !== round) return;
-    addToast(message, 'error');
+  const handleSubmitError = useCallback((attempt: number, round: number, message: string, auto: boolean) => {
+    if (useGameStore.getState().currentRound !== round || attempt !== latestAttempt.current) return;
+    if (!auto || errorShownForRound.current !== round) addToast(message, 'error');
+    errorShownForRound.current = round;
+    lastAttemptFailed.current = true;
     setSubmittingRound(null);
   }, []);
 
-  const handleWordSubmit = useCallback(async () => {
+  const handleWordSubmit = useCallback(async (auto = false) => {
     if (!roomId || !playerId || !assignment || submitting) return;
     setSubmittingRound(currentRound);
+    const attempt = ++latestAttempt.current;
     try {
       const content = wordInput.trim() || '(intet ord)';
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'WORD', content);
       setSubmittedRound(currentRound);
     } catch {
-      handleSubmitError(currentRound, 'Kunne ikke indsende. Prøv igen.');
+      handleSubmitError(attempt, currentRound, 'Kunne ikke indsende. Prøv igen.', auto);
     }
   }, [roomId, playerId, assignment, currentRound, wordInput, submitting, handleSubmitError]);
 
-  const handleDrawSubmit = useCallback(async (blob: Blob) => {
+  const handleDrawSubmit = useCallback(async (blob: Blob, auto = false) => {
     if (!roomId || !playerId || !assignment || submitting) return;
     setSubmittingRound(currentRound);
+    const attempt = ++latestAttempt.current;
     try {
       const blobUrl = await uploadDrawing(roomId, assignment.chainId, currentRound, blob);
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'DRAW', blobUrl);
       setSubmittedRound(currentRound);
     } catch {
-      handleSubmitError(currentRound, 'Kunne ikke indsende tegning. Prøv igen.');
+      handleSubmitError(attempt, currentRound, 'Kunne ikke indsende tegning. Prøv igen.', auto);
     }
   }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
-  const handleGuessSubmit = useCallback(async (guess: string) => {
+  const handleGuessSubmit = useCallback(async (guess: string, auto = false) => {
     if (!roomId || !playerId || !assignment || submitting) return;
     setSubmittingRound(currentRound);
+    const attempt = ++latestAttempt.current;
     try {
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'GUESS', guess);
       setSubmittedRound(currentRound);
     } catch {
-      handleSubmitError(currentRound, 'Kunne ikke indsende gæt. Prøv igen.');
+      handleSubmitError(attempt, currentRound, 'Kunne ikke indsende gæt. Prøv igen.', auto);
     }
   }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
-  const handleTimerExpire = useCallback(() => {
-    if (isSubmitted || submitting) return;
+  /** Submits what the player has made so far. */
+  const autoSubmit = useCallback(() => {
     if (roundType === 'WORD') {
-      handleWordSubmit();
+      handleWordSubmit(true);
     } else if (roundType === 'DRAW') {
-      const canvas = document.querySelector('canvas');
-      if (canvas) {
-        canvas.toBlob((blob) => {
-          if (blob) handleDrawSubmit(blob);
-        }, 'image/png');
-      }
+      // The color picker is also a canvas
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[role="img"]');
+      canvas?.toBlob((blob) => {
+        if (blob) handleDrawSubmit(blob, true);
+      }, 'image/png');
     } else if (roundType === 'GUESS') {
-      handleGuessSubmit(guessInput.trim() || '(intet gæt)');
+      handleGuessSubmit(guessInput.trim() || '(intet gæt)', true);
     }
-  }, [isSubmitted, submitting, roundType, handleWordSubmit, handleDrawSubmit, handleGuessSubmit, guessInput]);
+  }, [roundType, handleWordSubmit, handleDrawSubmit, handleGuessSubmit, guessInput]);
+
+  const autoSubmitRef = useRef(autoSubmit);
+  useEffect(() => {
+    autoSubmitRef.current = autoSubmit;
+  }, [autoSubmit]);
+
+  // When the time is up, the others wait for this player, so keep trying until the entry has arrived.
+  // Checking the connection first lets the player edit until it works, and then sends the newest content.
+  const mustSubmit = expiredRound === currentRound && !isSubmitted;
+  useEffect(() => {
+    if (!mustSubmit || !roomCode) return;
+    let active = true;
+    let connectionFailed = false;
+
+    const run = async () => {
+      if (lastAttemptFailed.current) await sleep(2000);
+      lastAttemptFailed.current = false;
+      while (active) {
+        const connected = await getRoomState(roomCode).then(() => true, () => false);
+        if (!active) return;
+        if (!connected) {
+          connectionFailed = true;
+          await sleep(1000);
+          continue;
+        }
+        if (!submitting) {
+          autoSubmitRef.current();
+        } else if (connectionFailed) {
+          // The call from before the connection failed may hang for long, so stop waiting for it.
+          // The server only keeps one entry if it arrives after all.
+          latestAttempt.current++;
+          setSubmittingRound(null);
+        }
+        await sleep(2000);
+      }
+    };
+    run();
+
+    return () => { active = false; };
+  }, [mustSubmit, submitting, roomCode, currentRound]);
 
   if (isSubmitted) {
     // Right after submitting, the last poll still lists this player as missing
@@ -194,7 +244,7 @@ export default function Play() {
               <span className="text-red-600 text-xs" title="Ingen forbindelse">⚠️</span>
             )}
           </div>
-          <Timer key={`${currentRound}-${roundType}`} seconds={timerSeconds} onExpire={handleTimerExpire} />
+          <Timer key={`${currentRound}-${roundType}`} seconds={timerSeconds} onExpire={() => setExpiredRound(currentRound)} />
         </div>
 
         {roundType === 'WORD' && (
@@ -207,6 +257,7 @@ export default function Play() {
                 onChange={(e) => { setWordInput(e.target.value); setWordEmoji(''); }}
                 onKeyDown={(e) => e.key === 'Enter' && wordInput.trim() && handleWordSubmit()}
                 placeholder="F.eks. 'En kat på et tag'"
+                readOnly={submitting}
                 className="clay-input flex-1 px-4 py-3 text-base sm:text-lg"
                 autoFocus
                 autoComplete="off"
@@ -215,6 +266,7 @@ export default function Play() {
               <button
                 type="button"
                 onClick={handleDiceClick}
+                disabled={submitting}
                 title="Få et tilfældigt ord"
                 className="clay-btn clay-btn-accent px-3 py-3 text-xl min-h-[52px] min-w-[52px]"
                 aria-label="Få et tilfældigt ord"
@@ -226,7 +278,7 @@ export default function Play() {
               <div className="text-6xl animate-clay-bounce">{wordEmoji}</div>
             )}
             <button
-              onClick={handleWordSubmit}
+              onClick={() => handleWordSubmit()}
               disabled={submitting || !wordInput.trim()}
               className="clay-btn clay-btn-primary px-8 py-3 text-lg min-h-[48px] w-full sm:w-auto max-w-xs relative"
             >
@@ -245,7 +297,7 @@ export default function Play() {
         {roundType === 'DRAW' && assignment?.content && (
           <DrawCanvas
             prompt={assignment.content}
-            onSubmit={handleDrawSubmit}
+            onSubmit={(blob) => handleDrawSubmit(blob)}
             disabled={submitting}
           />
         )}
@@ -253,7 +305,7 @@ export default function Play() {
         {roundType === 'GUESS' && assignment && (
           <GuessInput
             imageUrl={assignment.content}
-            onSubmit={handleGuessSubmit}
+            onSubmit={(guess) => handleGuessSubmit(guess)}
             disabled={submitting}
             guess={guessInput}
             onGuessChange={setGuessInput}

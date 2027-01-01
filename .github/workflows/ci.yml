@@ -60,7 +60,7 @@ jobs:
         run: npm run build
 
   e2e-tests:
-    name: E2E Tests (${{ matrix.project }})
+    name: E2E Tests (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Playwright 1.59 does not support Ubuntu 26.04 (ubuntu-latest)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -68,10 +68,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { project: chromium, browser: chromium }
-          - { project: iphone-12-pro, browser: webkit }
-          - { project: iphone-se, browser: webkit }
-          - { project: pixel-5, browser: chromium }
+          # Chromium runs every test, so it is divided between three jobs to stay well below the timeout
+          - { project: chromium, browser: chromium, shard: 1, shards: 3 }
+          - { project: chromium, browser: chromium, shard: 2, shards: 3 }
+          - { project: chromium, browser: chromium, shard: 3, shards: 3 }
+          - { project: iphone-12-pro, browser: webkit, shard: 1, shards: 1 }
+          - { project: iphone-se, browser: webkit, shard: 1, shards: 1 }
+          - { project: pixel-5, browser: chromium, shard: 1, shards: 1 }
     defaults:
       run:
         working-directory: ./frontend
@@ -102,13 +105,13 @@ jobs:
         run: dotnet build ../backend/Hearsay.Api
 
       - name: Run Playwright tests
-        run: npx playwright test --project=${{ matrix.project }}
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
 
       - name: Upload failure traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results-${{ matrix.project }}
+          name: playwright-results-${{ matrix.project }}-${{ matrix.shard }}
           path: frontend/test-results
           if-no-files-found: ignore
 

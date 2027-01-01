@@ -63,6 +63,15 @@ export async function getRoomState(code: string): Promise<RoomStateResponse> {
   return json(res);
 }
 
+export async function removePlayer(roomId: string, hostId: string, playerId: string): Promise<void> {
+  const res = await fetchWithTimeout(`${BASE}/api/rooms/${roomId}/remove-player`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hostId, playerId }),
+  });
+  await json(res);
+}
+
 export async function startGame(
   roomId: string,
   playerId: string,

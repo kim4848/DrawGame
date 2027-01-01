@@ -269,13 +269,14 @@ public class DuckDbService : IDisposable
         return null;
     }
 
+    /// <summary>Public rooms that can be joined now. Rooms whose host is away are left out until the host is back.</summary>
     public async Task<List<PublicRoomDto>> GetPublicRooms()
     {
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = @"
             SELECT r.code, p.name as host_name,
                    (SELECT COUNT(*) FROM players WHERE room_id = r.id) as current_players,
-                   r.min_players, r.max_players, r.status
+                   r.min_players, r.max_players, r.status, p.id, p.last_seen_at
             FROM rooms r
             JOIN players p ON r.host_id = p.id
             WHERE r.is_public = true
@@ -287,6 +288,8 @@ public class DuckDbService : IDisposable
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
+            if (IsAway(new Player { Id = reader.GetString(6), LastSeenAt = reader.GetDateTime(7) })) continue;
+
             rooms.Add(new PublicRoomDto(
                 RoomCode: reader.GetString(0),
                 HostName: reader.GetString(1),
@@ -305,16 +308,7 @@ public class DuckDbService : IDisposable
         try
         {
             using var cmd = _connection.CreateCommand();
-            if (status == "ACTIVE")
-            {
-                // Set from .NET: current_timestamp is stored in the server's local time, but timeouts compare with UTC
-                cmd.CommandText = "UPDATE rooms SET status = $status, round_started_at = $now WHERE id = $id";
-                cmd.Parameters.Add(new DuckDBParameter("now", DateTime.UtcNow));
-            }
-            else
-            {
-                cmd.CommandText = "UPDATE rooms SET status = $status WHERE id = $id";
-            }
+            cmd.CommandText = "UPDATE rooms SET status = $status WHERE id = $id";
             cmd.Parameters.Add(new DuckDBParameter("id", id));
             cmd.Parameters.Add(new DuckDBParameter("status", status));
             await cmd.ExecuteNonQueryAsync();
@@ -343,17 +337,48 @@ public class DuckDbService : IDisposable
         }
     }
 
-    public async Task UpdateRoomTimers(string id, int drawTimer, int guessTimer)
+    /// <summary>
+    /// Starts the game with the players who are in the room right now: one chain for each. Returns false, and
+    /// changes nothing, if the game has already started or there are too few players. Joining, removing and
+    /// starting all check the status under the write lock, so a game never has a player without a chain.
+    /// </summary>
+    public async Task<bool> StartRoom(string id, int minPlayers, int? drawTimer, int? guessTimer, string? wordPackId)
     {
         await _writeLock.WaitAsync();
         try
         {
+            if (!await IsInLobby(id)) return false;
+
+            var playerIds = new List<string>();
+            using (var playersCmd = _connection.CreateCommand())
+            {
+                playersCmd.CommandText = "SELECT id FROM players WHERE room_id = $id";
+                playersCmd.Parameters.Add(new DuckDBParameter("id", id));
+                using var reader = await playersCmd.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                    playerIds.Add(reader.GetString(0));
+            }
+            if (playerIds.Count < minPlayers) return false;
+
+            foreach (var playerId in playerIds)
+                await InsertChain(new Chain { Id = Guid.NewGuid().ToString("N"), RoomId = id, OriginPlayerId = playerId });
+
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "UPDATE rooms SET draw_timer = $draw_timer, guess_timer = $guess_timer WHERE id = $id";
+            // The time is set from .NET: current_timestamp is stored in the server's local time, but timeouts compare with UTC
+            cmd.CommandText = @"UPDATE rooms SET status = 'ACTIVE', round_started_at = $now, num_players = $count,
+                draw_timer = COALESCE($draw_timer, draw_timer), guess_timer = COALESCE($guess_timer, guess_timer),
+                word_pack_id = COALESCE($word_pack_id, word_pack_id)
+                WHERE id = $id";
+            cmd.Parameters.Add(new DuckDBParameter("now", DateTime.UtcNow));
+            cmd.Parameters.Add(new DuckDBParameter("count", playerIds.Count));
+            cmd.Parameters.Add(new DuckDBParameter("draw_timer", (object?)drawTimer ?? DBNull.Value));
+            cmd.Parameters.Add(new DuckDBParameter("guess_timer", (object?)guessTimer ?? DBNull.Value));
+            cmd.Parameters.Add(new DuckDBParameter("word_pack_id", (object?)wordPackId ?? DBNull.Value));
             cmd.Parameters.Add(new DuckDBParameter("id", id));
-            cmd.Parameters.Add(new DuckDBParameter("draw_timer", drawTimer));
-            cmd.Parameters.Add(new DuckDBParameter("guess_timer", guessTimer));
             await cmd.ExecuteNonQueryAsync();
+            _cache.Remove($"room:{id}");
+            _cache.Remove($"players:{id}");
+            return true;
         }
         finally
         {
@@ -361,48 +386,25 @@ public class DuckDbService : IDisposable
         }
     }
 
-    public async Task UpdateRoomWordPack(string id, string wordPackId)
+    // Only reliable while the caller holds the write lock
+    private async Task<bool> IsInLobby(string roomId)
     {
-        await _writeLock.WaitAsync();
-        try
-        {
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "UPDATE rooms SET word_pack_id = $word_pack_id WHERE id = $id";
-            cmd.Parameters.Add(new DuckDBParameter("id", id));
-            cmd.Parameters.Add(new DuckDBParameter("word_pack_id", wordPackId));
-            await cmd.ExecuteNonQueryAsync();
-        }
-        finally
-        {
-            _writeLock.Release();
-        }
-    }
-
-    public async Task UpdateRoomNumPlayers(string id, int count)
-    {
-        await _writeLock.WaitAsync();
-        try
-        {
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "UPDATE rooms SET num_players = $count WHERE id = $id";
-            cmd.Parameters.Add(new DuckDBParameter("id", id));
-            cmd.Parameters.Add(new DuckDBParameter("count", count));
-            await cmd.ExecuteNonQueryAsync();
-        }
-        finally
-        {
-            _writeLock.Release();
-        }
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM rooms WHERE id = $id AND status = 'LOBBY'";
+        cmd.Parameters.Add(new DuckDBParameter("id", roomId));
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync()) > 0;
     }
 
     // Player operations
 
-    /// <summary>Returns false, and changes nothing, if the id is already taken.</summary>
-    public async Task<bool> AddPlayer(Player player)
+    /// <summary>Returns false, and changes nothing, if the id is already taken or the room is not in the lobby as required.</summary>
+    public async Task<bool> AddPlayer(Player player, bool onlyInLobby = false)
     {
         await _writeLock.WaitAsync();
         try
         {
+            if (onlyInLobby && !await IsInLobby(player.RoomId)) return false;
+
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at) ON CONFLICT DO NOTHING";
             cmd.Parameters.Add(new DuckDBParameter("id", player.Id));
@@ -414,6 +416,28 @@ public class DuckDbService : IDisposable
             var added = await cmd.ExecuteNonQueryAsync() > 0;
             _cache.Remove($"players:{player.RoomId}");
             return added;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    /// <summary>Changes nothing if the game has started or the player is not in the room.</summary>
+    public async Task<(bool InLobby, bool Removed)> RemovePlayerFromLobby(string roomId, string playerId)
+    {
+        await _writeLock.WaitAsync();
+        try
+        {
+            if (!await IsInLobby(roomId)) return (false, false);
+
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "DELETE FROM players WHERE id = $id AND room_id = $room_id";
+            cmd.Parameters.Add(new DuckDBParameter("id", playerId));
+            cmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
+            var removed = await cmd.ExecuteNonQueryAsync() > 0;
+            _cache.Remove($"players:{roomId}");
+            return (true, removed);
         }
         finally
         {
@@ -481,6 +505,8 @@ public class DuckDbService : IDisposable
     public DateTime GetLastSeen(Player player) =>
         _lastSeen.TryGetValue(player.Id, out var latest) && latest.At > player.LastSeenAt ? latest.At : player.LastSeenAt;
 
+    public bool IsAway(Player player) => (DateTime.UtcNow - GetLastSeen(player)).TotalSeconds > 30;
+
     /// <summary>Saves new times in one batch, and forgets those that were saved a while ago.</summary>
     public async Task FlushLastSeen(DateTime now)
     {
@@ -523,18 +549,23 @@ public class DuckDbService : IDisposable
         await _writeLock.WaitAsync();
         try
         {
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "INSERT INTO chains (id, room_id, origin_player_id, current_round) VALUES ($id, $room_id, $origin_player_id, $current_round)";
-            cmd.Parameters.Add(new DuckDBParameter("id", chain.Id));
-            cmd.Parameters.Add(new DuckDBParameter("room_id", chain.RoomId));
-            cmd.Parameters.Add(new DuckDBParameter("origin_player_id", chain.OriginPlayerId));
-            cmd.Parameters.Add(new DuckDBParameter("current_round", chain.CurrentRound));
-            await cmd.ExecuteNonQueryAsync();
+            await InsertChain(chain);
         }
         finally
         {
             _writeLock.Release();
         }
+    }
+
+    private async Task InsertChain(Chain chain)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "INSERT INTO chains (id, room_id, origin_player_id, current_round) VALUES ($id, $room_id, $origin_player_id, $current_round)";
+        cmd.Parameters.Add(new DuckDBParameter("id", chain.Id));
+        cmd.Parameters.Add(new DuckDBParameter("room_id", chain.RoomId));
+        cmd.Parameters.Add(new DuckDBParameter("origin_player_id", chain.OriginPlayerId));
+        cmd.Parameters.Add(new DuckDBParameter("current_round", chain.CurrentRound));
+        await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task<List<Chain>> GetChainsByRoom(string roomId)

@@ -75,10 +75,10 @@ public class GameService
             JoinedAt = DateTime.UtcNow
         };
 
-        if (await _db.AddPlayer(player))
+        if (await _db.AddPlayer(player, onlyInLobby: true))
             return (room, player);
 
-        // The same join arrived twice at once, and the other one was first
+        // The game has just started, or the same join arrived twice at once and the other one was first
         var existing = await _db.GetPlayerById(player.Id);
         return existing?.RoomId == room.Id ? (room, existing) : null;
     }
@@ -89,33 +89,24 @@ public class GameService
         if (room == null || room.Status != "LOBBY" || room.HostId != playerId)
             return false;
 
-        var players = await _db.GetPlayersByRoom(roomId);
-        if (players.Count < 2)
-            return false;
+        var hasTimers = drawTimer.HasValue && guessTimer.HasValue;
+        return await _db.StartRoom(roomId, minPlayers: 2,
+            hasTimers ? drawTimer : null, hasTimers ? guessTimer : null,
+            string.IsNullOrWhiteSpace(wordPackId) ? null : wordPackId);
+    }
 
-        if (drawTimer.HasValue && guessTimer.HasValue)
-            await _db.UpdateRoomTimers(roomId, drawTimer.Value, guessTimer.Value);
+    /// <summary>Returns an error for the host, or null if the player was removed.</summary>
+    public async Task<string?> RemovePlayer(string roomId, string hostId, string playerId)
+    {
+        var room = await _db.GetRoomById(roomId);
+        if (room == null || room.HostId != hostId)
+            return "Kun værten kan fjerne spillere.";
+        if (playerId == hostId)
+            return "Værten kan ikke fjerne sig selv.";
 
-        if (!string.IsNullOrWhiteSpace(wordPackId))
-            await _db.UpdateRoomWordPack(roomId, wordPackId);
-
-        await _db.UpdateRoomNumPlayers(roomId, players.Count);
-
-        // Create one chain per player
-        foreach (var player in players)
-        {
-            var chain = new Chain
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                RoomId = roomId,
-                OriginPlayerId = player.Id,
-                CurrentRound = 0
-            };
-            await _db.CreateChain(chain);
-        }
-
-        await _db.UpdateRoomStatus(roomId, "ACTIVE");
-        return true;
+        var (inLobby, removed) = await _db.RemovePlayerFromLobby(roomId, playerId);
+        if (!inLobby) return "Spillet er allerede startet.";
+        return removed ? null : "Spilleren er ikke i rummet.";
     }
 
     public async Task<PollResponse?> GetPollData(string roomId, string playerId)
@@ -258,7 +249,9 @@ public class GameService
             room.MinPlayers,
             room.MaxPlayers,
             room.RevealStep,
-            CanAdvanceReveal(room, players, playerId)
+            CanAdvanceReveal(room, players, playerId),
+            // The list can be a few seconds old, so look the player up before saying that they are gone
+            Removed: !players.Any(p => p.Id == playerId) && await _db.GetPlayerById(playerId) == null
         );
     }
 
@@ -365,7 +358,7 @@ public class GameService
         if (room.HostId == playerId) return true;
 
         var host = players.FirstOrDefault(p => p.Id == room.HostId);
-        return host == null || (DateTime.UtcNow - _db.GetLastSeen(host)).TotalSeconds > 30;
+        return host == null || _db.IsAway(host);
     }
 
     // Static because each request has its own GameService

@@ -37,7 +37,7 @@ To run several working copies at the same time, give each its own ports with env
 
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
-There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
+There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile, except Chromium, which is divided between three), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
 
 ## News
 
@@ -60,6 +60,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 - **Drawing upload is two-step:** `POST /api/drawings/upload` returns a blob URL, then `POST /api/rooms/{id}/submit` records it as the entry's content. Stored URLs are private; pass them through `BlobStorageService.GetSasUrl` before returning them to clients.
 - **Timers** are per room, chosen by the host in the lobby and sent with `/start` (defaults 90s draw / 30s guess; `WORD` uses the guess timer). The client submits on expiry.
 - **Shared reveal:** `rooms.reveal_step` counts the cards everyone has moved past, across all chains. The client sends the step it is on, and `DuckDbService.AdvanceReveal` only moves on from that step once. Only the host can advance, or anyone in the room when the host has not been seen for 30s (`GameService.CanAdvanceReveal`, polled as `canAdvanceReveal`). Play again is rejected until the last card has been shown.
+- **Joining, removing and starting** check that the room is in `LOBBY` under `_writeLock` (`AddPlayer`, `RemovePlayerFromLobby`, `StartRoom`), so every player in a game has a chain. A removed player's row is deleted, and their next poll has `removed: true`.
 - **Play again** creates a new room and sets `next_room_code` on the old one.
 
 ### Polling
@@ -106,6 +107,7 @@ POST   /api/rooms                    — Create room
 POST   /api/rooms/{code}/join        — Join room (LOBBY only; a repeated `playerId` returns the same player)
 POST   /api/rooms/{code}/rejoin      — Reconnect an existing player
 GET    /api/rooms/{code}             — Room state
+POST   /api/rooms/{id}/remove-player — Host removes a player (LOBBY only)
 POST   /api/rooms/{id}/start         — Host starts game (timers, word pack)
 GET    /api/rooms/{id}/poll          — Poll (updates last_seen_at, may auto-advance)
 POST   /api/rooms/{id}/submit        — Submit entry (advances round if all submitted)

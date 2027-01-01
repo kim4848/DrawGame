@@ -11,7 +11,6 @@ const MAX_UNDO = 30;
 
 export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
   const [color, setColor] = useState('#000000');
   const [brushSize, setBrushSize] = useState(4);
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
@@ -20,7 +19,9 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const logicalSize = useRef({ width: 1, height: 1 });
+  /** Only set while drawing. */
   const lastPos = useRef<{ x: number; y: number } | null>(null);
+  const hasDrawn = useRef(false);
   const undoStack = useRef<ImageData[]>([]);
   const redoStack = useRef<ImageData[]>([]);
   const [canUndo, setCanUndo] = useState(false);
@@ -91,58 +92,68 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     redoStack.current = [];
   }, []);
 
-  const getPos = (e: React.MouseEvent | React.TouchEvent) => {
+  const getPos = (e: React.PointerEvent) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
     // Map to logical drawing units (ctx is already scaled by dpr), excluding the CSS border
-    const point = 'touches' in e ? e.touches[0] : e;
     return {
-      x: (point.clientX - rect.left - canvas.clientLeft) * (logicalSize.current.width / canvas.clientWidth),
-      y: (point.clientY - rect.top - canvas.clientTop) * (logicalSize.current.height / canvas.clientHeight),
+      x: (e.clientX - rect.left - canvas.clientLeft) * (logicalSize.current.width / canvas.clientWidth),
+      y: (e.clientY - rect.top - canvas.clientTop) * (logicalSize.current.height / canvas.clientHeight),
     };
   };
 
-  const startDraw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (disabled) return;
-    e.preventDefault();
-    setIsDrawing(true);
-    lastPos.current = getPos(e);
-  };
-
-  const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing || disabled) return;
-    e.preventDefault();
-    const canvas = canvasRef.current!;
-    const ctx = canvas.getContext('2d')!;
-    const pos = getPos(e);
+  const drawTo = (pos: { x: number; y: number }) => {
+    const ctx = canvasRef.current!.getContext('2d')!;
     const prev = lastPos.current!;
+    const inkColor = tool === 'eraser' ? '#FFFFFF' : color;
+    const width = tool === 'eraser' ? brushSize * 4 : brushSize;
 
     ctx.beginPath();
-    ctx.moveTo(prev.x, prev.y);
-    ctx.lineTo(pos.x, pos.y);
-    ctx.strokeStyle = tool === 'eraser' ? '#FFFFFF' : color;
-    ctx.lineWidth = tool === 'eraser' ? brushSize * 4 : brushSize;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
+    if (prev.x === pos.x && prev.y === pos.y) {
+      // A line without length is not drawn in every browser
+      ctx.arc(pos.x, pos.y, width / 2, 0, Math.PI * 2);
+      ctx.fillStyle = inkColor;
+      ctx.fill();
+    } else {
+      ctx.moveTo(prev.x, prev.y);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
 
     lastPos.current = pos;
+    hasDrawn.current = true;
   };
 
-  const endDraw = () => {
-    if (isDrawing) {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d')!;
-        const snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        if (undoStack.current.length >= MAX_UNDO) undoStack.current.shift();
-        undoStack.current.push(snapshot);
-        redoStack.current = [];
-        syncUndoRedo();
-      }
-    }
-    setIsDrawing(false);
+  // Pointer events, since a tap on a phone is sent as both touch and mouse events but only one pointer.
+  // The primary pointer is the mouse or the first finger.
+  const startDraw = (e: React.PointerEvent) => {
+    if (disabled || !e.isPrimary || e.button !== 0) return;
+    lastPos.current = getPos(e);
+    hasDrawn.current = false;
+    // A tap that closes a menu must not leave a dot, but a stroke can begin right away
+    if (!showColorPicker && !showOverflowMenu) drawTo(lastPos.current);
+  };
+
+  const draw = (e: React.PointerEvent) => {
+    if (!lastPos.current || disabled || !e.isPrimary) return;
+    drawTo(getPos(e));
+  };
+
+  const endDraw = (e: React.PointerEvent) => {
+    if (!lastPos.current || !e.isPrimary) return;
     lastPos.current = null;
+    const canvas = canvasRef.current;
+    if (!canvas || !hasDrawn.current) return;
+    const ctx = canvas.getContext('2d')!;
+    const snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    if (undoStack.current.length >= MAX_UNDO) undoStack.current.shift();
+    undoStack.current.push(snapshot);
+    redoStack.current = [];
+    syncUndoRedo();
   };
 
   const clearCanvas = () => {
@@ -392,15 +403,13 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
       {/* Canvas */}
       <canvas
         ref={canvasRef}
-        className="w-full max-w-2xl border-3 border-warm-border rounded-[var(--radius-clay)] cursor-crosshair touch-none bg-white"
+        className="w-full max-w-2xl border-3 border-warm-border rounded-[var(--radius-clay)] cursor-crosshair touch-none select-none bg-white"
         style={{ boxShadow: '6px 6px 0px var(--color-card-shadow)' }}
-        onMouseDown={startDraw}
-        onMouseMove={draw}
-        onMouseUp={endDraw}
-        onMouseLeave={endDraw}
-        onTouchStart={startDraw}
-        onTouchMove={draw}
-        onTouchEnd={endDraw}
+        onPointerDown={startDraw}
+        onPointerMove={draw}
+        onPointerUp={endDraw}
+        onPointerLeave={endDraw}
+        onPointerCancel={endDraw}
         aria-label={`Tegneområde for: ${prompt}`}
         role="img"
         aria-live="polite"

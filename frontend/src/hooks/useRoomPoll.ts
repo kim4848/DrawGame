@@ -9,6 +9,7 @@ export function useRoomPoll() {
   const playerId = useGameStore((s) => s.playerId);
   const roomStatus = useGameStore((s) => s.roomStatus);
   const updateFromPoll = useGameStore((s) => s.updateFromPoll);
+  const leaveAsRemoved = useGameStore((s) => s.leaveAsRemoved);
 
   const [isConnected, setIsConnected] = useState(true);
   const consecutiveErrorsRef = useRef(0);
@@ -56,6 +57,10 @@ export function useRoomPoll() {
 
       try {
         const data = await pollRoom(roomId, playerId);
+        if (active && data.removed) {
+          leaveAsRemoved();
+          return;
+        }
         if (active) {
           updateFromPoll(data);
           consecutiveErrorsRef.current = 0;
@@ -105,7 +110,7 @@ export function useRoomPoll() {
       if (timeoutId) clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [roomId, playerId, roomStatus, updateFromPoll, isConnected]);
+  }, [roomId, playerId, roomStatus, updateFromPoll, leaveAsRemoved, isConnected]);
 
   return { isConnected };
 }
