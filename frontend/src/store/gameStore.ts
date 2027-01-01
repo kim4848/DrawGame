@@ -64,7 +64,16 @@ export const useGameStore = create<GameState>((set) => ({
   setRoom: (id, code) => {
     localStorage.setItem('myRoomId', id);
     localStorage.setItem('myRoomCode', code);
-    set({ roomId: id, roomCode: code, revealStep: null, canAdvanceReveal: false });
+    // Polling stops when the status is DONE, so the status of the previous room must not follow along
+    set({
+      roomId: id,
+      roomCode: code,
+      roomStatus: null,
+      players: [],
+      nextRoomCode: null,
+      revealStep: null,
+      canAdvanceReveal: false,
+    });
   },
 
   setHostId: (id) => {
