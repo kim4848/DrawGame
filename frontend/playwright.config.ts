@@ -4,12 +4,17 @@ import { defineConfig, devices } from '@playwright/test';
 // The mobile profiles run the layout, drawing and basic game flow tests.
 const mobileTests = ['mobile-responsiveness.spec.ts', 'color-picker.spec.ts', 'game-flow.spec.ts'];
 
+// Choose other ports to run the tests from several working copies at the same time.
+const backendUrl = `http://localhost:${process.env.BACKEND_PORT || '5050'}`;
+const e2ePort = process.env.E2E_PORT || '8084';
+const e2eUrl = `http://localhost:${e2ePort}`;
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60000,
   retries: 0,
   use: {
-    baseURL: 'http://localhost:8084',
+    baseURL: e2eUrl,
     headless: true,
     trace: 'retain-on-failure',
   },
@@ -21,17 +26,17 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'cd ../backend/Hearsay.Api && dotnet run --urls http://localhost:5050',
-      url: 'http://localhost:5050/health',
+      command: `cd ../backend/Hearsay.Api && dotnet run --urls ${backendUrl}`,
+      url: `${backendUrl}/health`,
       reuseExistingServer: true,
       timeout: 120000,
     },
     {
-      command: 'npx vite --port 8084 --strictPort',
-      url: 'http://localhost:8084',
+      command: `npx vite --port ${e2ePort} --strictPort`,
+      url: e2eUrl,
       reuseExistingServer: true,
       timeout: 15000,
-      env: { VITE_API_PROXY: 'http://localhost:5050', VITE_ADSENSE_CLIENT_ID: '' },
+      env: { VITE_ADSENSE_CLIENT_ID: '' },
     },
   ],
 });

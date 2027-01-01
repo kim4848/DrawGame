@@ -48,7 +48,11 @@ public class GameService
         return (room, player);
     }
 
-    public async Task<(Room Room, Player Player)?> JoinRoom(string code, string playerName)
+    /// <summary>Whether the id has the same format as the ones made here.</summary>
+    public static bool IsPlayerId(string id) =>
+        Guid.TryParseExact(id, "N", out var guid) && guid.ToString("N") == id;
+
+    public async Task<(Room Room, Player Player)?> JoinRoom(string code, string playerName, string? playerId = null)
     {
         var room = await _db.GetRoomByCode(code);
         if (room == null || room.Status != "LOBBY")
@@ -62,18 +66,21 @@ public class GameService
                 return null;
         }
 
-        var playerId = Guid.NewGuid().ToString("N");
         var player = new Player
         {
-            Id = playerId,
+            Id = playerId ?? Guid.NewGuid().ToString("N"),
             RoomId = room.Id,
             Name = playerName,
             LastSeenAt = DateTime.UtcNow,
             JoinedAt = DateTime.UtcNow
         };
 
-        await _db.AddPlayer(player);
-        return (room, player);
+        if (await _db.AddPlayer(player))
+            return (room, player);
+
+        // The same join arrived twice at once, and the other one was first
+        var existing = await _db.GetPlayerById(player.Id);
+        return existing?.RoomId == room.Id ? (room, existing) : null;
     }
 
     public async Task<bool> StartGame(string roomId, string playerId, int? drawTimer = null, int? guessTimer = null, string? wordPackId = null)
@@ -249,7 +256,9 @@ public class GameService
             room.WordPackId,
             players.Count,
             room.MinPlayers,
-            room.MaxPlayers
+            room.MaxPlayers,
+            room.RevealStep,
+            CanAdvanceReveal(room, players, playerId)
         );
     }
 
@@ -305,7 +314,8 @@ public class GameService
         if (room == null) return null;
 
         var players = await _db.GetPlayersByRoom(roomId);
-        var chains = await _db.GetChainsByRoom(roomId);
+        // Everyone must see the chains in the same order, since they share one position
+        var chains = (await _db.GetChainsByRoom(roomId)).OrderBy(c => players.FindIndex(p => p.Id == c.OriginPlayerId));
         var playerMap = players.ToDictionary(p => p.Id, p => p.Name);
 
         var chainReveals = new List<ChainRevealDto>();
@@ -326,6 +336,45 @@ public class GameService
         return new RevealResponse(chainReveals);
     }
 
+    public async Task<(int Step, string? Error)> AdvanceReveal(string roomId, string playerId, int step)
+    {
+        var room = await _db.GetRoomById(roomId);
+        if (room == null || (room.Status != "REVEAL" && room.Status != "DONE"))
+            return (0, "Afsløringen er ikke i gang.");
+
+        var players = await _db.GetPlayersByRoom(roomId);
+        if (!players.Any(p => p.Id == playerId))
+            return (0, "Du er ikke med i dette rum.");
+
+        if (!CanAdvanceReveal(room, players, playerId))
+            return (0, "Kun værten kan bladre lige nu.");
+
+        await _db.UpdateLastSeen(playerId);
+
+        if (step < await _db.CountEntriesByRoom(roomId) && await _db.AdvanceReveal(roomId, step))
+            return (step + 1, null);
+
+        // Someone else was first, so the player just gets the current position
+        return ((await _db.GetRoomById(roomId))!.RevealStep, null);
+    }
+
+    // The host turns the cards, but the others take over if the host is gone
+    private bool CanAdvanceReveal(Room room, List<Player> players, string playerId)
+    {
+        if (!players.Any(p => p.Id == playerId)) return false;
+        if (room.HostId == playerId) return true;
+
+        var host = players.FirstOrDefault(p => p.Id == room.HostId);
+        return host == null || (DateTime.UtcNow - _db.GetLastSeen(host)).TotalSeconds > 30;
+    }
+
+    // Static because each request has its own GameService
+    private static readonly SemaphoreSlim PlayAgainLock = new(1, 1);
+
+    /// <summary>
+    /// Creates the room for the next game. Repeated calls give the same room, so the group is not split
+    /// when the host tries again.
+    /// </summary>
     public async Task<(Room NewRoom, Player NewHostPlayer)?> PlayAgain(string oldRoomId, string playerId)
     {
         var oldRoom = await _db.GetRoomById(oldRoomId);
@@ -335,19 +384,40 @@ public class GameService
         if (oldRoom.Status != "REVEAL" && oldRoom.Status != "DONE")
             return null;
 
+        // The others are moved to the new room, so they must have seen every chain first
+        if (oldRoom.RevealStep < await _db.CountEntriesByRoom(oldRoomId))
+            return null;
+
         // Get host player name
         var hostPlayer = await _db.GetPlayerById(playerId);
         if (hostPlayer == null) return null;
 
-        // Create new room
-        var (newRoom, newHostPlayer) = await CreateRoom(hostPlayer.Name);
+        await PlayAgainLock.WaitAsync();
+        try
+        {
+            // Read by code, since GetRoomById can return a cached room from before the next one was created
+            var nextRoomCode = (await _db.GetRoomByCode(oldRoom.Code))?.NextRoomCode;
+            if (nextRoomCode != null)
+            {
+                var nextRoom = await _db.GetRoomByCode(nextRoomCode);
+                var nextHost = nextRoom == null ? null : await _db.GetPlayerById(nextRoom.HostId);
+                return nextHost == null ? null : (nextRoom!, nextHost);
+            }
 
-        // Link old room to new room and mark done
-        await _db.UpdateNextRoomCode(oldRoomId, newRoom.Code);
-        if (oldRoom.Status != "DONE")
-            await _db.UpdateRoomStatus(oldRoomId, "DONE");
+            // Create new room
+            var (newRoom, newHostPlayer) = await CreateRoom(hostPlayer.Name);
 
-        return (newRoom, newHostPlayer);
+            // Link old room to new room and mark done
+            await _db.UpdateNextRoomCode(oldRoomId, newRoom.Code);
+            if (oldRoom.Status != "DONE")
+                await _db.UpdateRoomStatus(oldRoomId, "DONE");
+
+            return (newRoom, newHostPlayer);
+        }
+        finally
+        {
+            PlayAgainLock.Release();
+        }
     }
 
     public async Task<RoomStateResponse?> GetRoomState(string code)

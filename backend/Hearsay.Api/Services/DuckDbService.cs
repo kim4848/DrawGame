@@ -9,7 +9,9 @@ public class DuckDbService : IDisposable
 {
     private readonly DuckDBConnection _connection;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
-    private readonly ConcurrentDictionary<string, DateTime> _lastSeenBatch = new();
+    private readonly ConcurrentDictionary<string, LastSeen> _lastSeen = new();
+    // Must be longer than the player cache, which can still hold the previous time after a save
+    private static readonly TimeSpan KeepLastSeenAfterSave = TimeSpan.FromSeconds(10);
     private readonly Timer _batchFlushTimer;
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
 
@@ -20,7 +22,7 @@ public class DuckDbService : IDisposable
         _connection.Open();
 
         // Batch flush timer: flush last_seen updates every 5 seconds
-        _batchFlushTimer = new Timer(async _ => await FlushLastSeenBatch(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        _batchFlushTimer = new Timer(async _ => await FlushLastSeen(DateTime.UtcNow), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     public async Task<(bool isHealthy, string? message)> CheckHealthAsync()
@@ -144,6 +146,7 @@ public class DuckDbService : IDisposable
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS is_public BOOLEAN DEFAULT FALSE;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS min_players INTEGER;
                 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS max_players INTEGER;
+                ALTER TABLE rooms ADD COLUMN IF NOT EXISTS reveal_step INTEGER DEFAULT 0;
                 ALTER TABLE players ADD COLUMN IF NOT EXISTS user_id VARCHAR;
             ";
             await migCmd.ExecuteNonQueryAsync();
@@ -202,7 +205,7 @@ public class DuckDbService : IDisposable
     public async Task<Room?> GetRoomByCode(string code)
     {
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE code = $code";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players, reveal_step FROM rooms WHERE code = $code";
         cmd.Parameters.Add(new DuckDBParameter("code", code));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -222,7 +225,8 @@ public class DuckDbService : IDisposable
                 WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
                 IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
                 MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13),
+                RevealStep = reader.IsDBNull(14) ? 0 : reader.GetInt32(14)
             };
         }
         return null;
@@ -236,7 +240,7 @@ public class DuckDbService : IDisposable
             return cached;
 
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players FROM rooms WHERE id = $id";
+        cmd.CommandText = "SELECT id, code, host_id, status, num_players, created_at, round_started_at, draw_timer, guess_timer, next_room_code, word_pack_id, is_public, min_players, max_players, reveal_step FROM rooms WHERE id = $id";
         cmd.Parameters.Add(new DuckDBParameter("id", id));
         using var reader = await cmd.ExecuteReaderAsync();
         if (await reader.ReadAsync())
@@ -256,7 +260,8 @@ public class DuckDbService : IDisposable
                 WordPackId = reader.IsDBNull(10) ? null : reader.GetString(10),
                 IsPublic = reader.IsDBNull(11) ? false : reader.GetBoolean(11),
                 MinPlayers = reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13)
+                MaxPlayers = reader.IsDBNull(13) ? null : reader.GetInt32(13),
+                RevealStep = reader.IsDBNull(14) ? 0 : reader.GetInt32(14)
             };
             _cache.Set(cacheKey, room, TimeSpan.FromSeconds(2));
             return room;
@@ -392,21 +397,23 @@ public class DuckDbService : IDisposable
 
     // Player operations
 
-    public async Task AddPlayer(Player player)
+    /// <summary>Returns false, and changes nothing, if the id is already taken.</summary>
+    public async Task<bool> AddPlayer(Player player)
     {
         await _writeLock.WaitAsync();
         try
         {
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at)";
+            cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at) ON CONFLICT DO NOTHING";
             cmd.Parameters.Add(new DuckDBParameter("id", player.Id));
             cmd.Parameters.Add(new DuckDBParameter("room_id", player.RoomId));
             cmd.Parameters.Add(new DuckDBParameter("name", player.Name));
             cmd.Parameters.Add(new DuckDBParameter("user_id", (object?)player.UserId ?? DBNull.Value));
             cmd.Parameters.Add(new DuckDBParameter("last_seen_at", player.LastSeenAt));
             cmd.Parameters.Add(new DuckDBParameter("joined_at", player.JoinedAt));
-            await cmd.ExecuteNonQueryAsync();
+            var added = await cmd.ExecuteNonQueryAsync() > 0;
             _cache.Remove($"players:{player.RoomId}");
+            return added;
         }
         finally
         {
@@ -466,33 +473,39 @@ public class DuckDbService : IDisposable
     public Task UpdateLastSeen(string playerId)
     {
         // Batch update - no immediate write
-        _lastSeenBatch[playerId] = DateTime.UtcNow;
+        _lastSeen[playerId] = new LastSeen(DateTime.UtcNow, SavedAt: null);
         return Task.CompletedTask;
     }
 
-    private async Task FlushLastSeenBatch()
+    /// <summary>Includes updates that are not in the database or the player cache yet.</summary>
+    public DateTime GetLastSeen(Player player) =>
+        _lastSeen.TryGetValue(player.Id, out var latest) && latest.At > player.LastSeenAt ? latest.At : player.LastSeenAt;
+
+    /// <summary>Saves new times in one batch, and forgets those that were saved a while ago.</summary>
+    public async Task FlushLastSeen(DateTime now)
     {
-        if (_lastSeenBatch.IsEmpty) return;
-
-        // Snapshot and clear the batch
-        var updates = _lastSeenBatch.ToArray();
-        foreach (var kvp in updates)
-        {
-            _lastSeenBatch.TryRemove(kvp.Key, out _);
-        }
-
-        if (updates.Length == 0) return;
+        if (_lastSeen.IsEmpty) return;
 
         await _writeLock.WaitAsync();
         try
         {
-            foreach (var (playerId, timestamp) in updates)
+            // An entry is only changed or removed if the player has not been seen again in the meantime
+            foreach (var entry in _lastSeen.ToArray())
             {
+                var (playerId, seen) = entry;
+                if (seen.SavedAt.HasValue)
+                {
+                    if (now - seen.SavedAt.Value > KeepLastSeenAfterSave)
+                        _lastSeen.TryRemove(entry);
+                    continue;
+                }
+
                 using var cmd = _connection.CreateCommand();
                 cmd.CommandText = "UPDATE players SET last_seen_at = $timestamp WHERE id = $id";
                 cmd.Parameters.Add(new DuckDBParameter("id", playerId));
-                cmd.Parameters.Add(new DuckDBParameter("timestamp", timestamp));
+                cmd.Parameters.Add(new DuckDBParameter("timestamp", seen.At));
                 await cmd.ExecuteNonQueryAsync();
+                _lastSeen.TryUpdate(playerId, seen with { SavedAt = now }, seen);
             }
         }
         finally
@@ -500,6 +513,8 @@ public class DuckDbService : IDisposable
             _writeLock.Release();
         }
     }
+
+    private readonly record struct LastSeen(DateTime At, DateTime? SavedAt);
 
     // Chain operations
 
@@ -667,6 +682,40 @@ public class DuckDbService : IDisposable
         {
             _writeLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Moves the shared reveal one card on from the given step. Does nothing if the room has already
+    /// moved on, so two presses at the same time cannot skip a card.
+    /// </summary>
+    public async Task<bool> AdvanceReveal(string roomId, int step)
+    {
+        await _writeLock.WaitAsync();
+        try
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "UPDATE rooms SET reveal_step = reveal_step + 1 WHERE id = $id AND reveal_step = $step";
+            cmd.Parameters.Add(new DuckDBParameter("id", roomId));
+            cmd.Parameters.Add(new DuckDBParameter("step", step));
+            var updated = await cmd.ExecuteNonQueryAsync();
+            _cache.Remove($"room:{roomId}");
+            return updated > 0;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public async Task<int> CountEntriesByRoom(string roomId)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = @"
+            SELECT COUNT(*) FROM chain_entries ce
+            JOIN chains c ON ce.chain_id = c.id
+            WHERE c.room_id = $room_id";
+        cmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
     public async Task<List<(string Content, string Word)>> GetRandomDrawings(int count)
@@ -1004,7 +1053,7 @@ public class DuckDbService : IDisposable
     public void Dispose()
     {
         _batchFlushTimer?.Dispose();
-        FlushLastSeenBatch().GetAwaiter().GetResult(); // Final flush on dispose
+        FlushLastSeen(DateTime.UtcNow).GetAwaiter().GetResult(); // Final flush on dispose
         _cache.Dispose();
         _writeLock.Dispose();
         _connection.Dispose();

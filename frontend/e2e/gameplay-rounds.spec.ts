@@ -291,31 +291,18 @@ test.describe('Gameplay rounds - 5 players', () => {
       await expect(p.getByText('Hvad skete der?')).toBeVisible();
     }
 
-    // -- Verify every player sees all 5 chains with 6 entries each --
-    for (let pi = 0; pi < N; pi++) {
-      const p = pages[pi];
+    // -- Verify every player sees all 5 chains with 6 entries each, while the host turns the cards --
+    const host = pages[0];
+    for (let ci = 0; ci < N; ci++) {
+      for (let ei = 0; ei < totalRounds; ei++) {
+        await Promise.all(pages.map(async (p) => {
+          await expect(p.getByText(`Kæde ${ci + 1} af ${N}`)).toBeVisible({ timeout: 5000 });
+          await expect(p.locator('.clay-card.animate-fade-slide-in')).toHaveCount(ei + 1, { timeout: 5000 });
+        }));
 
-      for (let ci = 0; ci < N; ci++) {
-        // Verify chain header
-        await expect(p.getByText(`Kæde ${ci + 1} af ${N}`)).toBeVisible({ timeout: 5000 });
-
-        // Each chain has totalRounds entries (WORD + DRAW + GUESS + DRAW + GUESS + DRAW)
-        // First entry is visible, click Næste for the remaining ones
-        const entryCards = p.locator('.clay-card.animate-fade-slide-in');
-        await expect(entryCards).toHaveCount(1);
-
-        for (let ei = 1; ei < totalRounds; ei++) {
-          await p.getByRole('button', { name: 'Næste' }).click();
-          await expect(entryCards).toHaveCount(ei + 1, { timeout: 3000 });
-        }
-
-        // All entries shown — should see Næste kæde or Se resultat
-        if (ci < N - 1) {
-          await expect(p.getByRole('button', { name: 'Næste kæde' })).toBeVisible();
-          await p.getByRole('button', { name: 'Næste kæde' }).click();
-        } else {
-          await expect(p.getByRole('button', { name: 'Se resultat' })).toBeVisible();
-        }
+        const isLastCard = ei === totalRounds - 1;
+        const label = !isLastCard ? 'Næste' : ci < N - 1 ? 'Næste kæde' : 'Se resultat';
+        await host.getByRole('button', { name: label, exact: true }).click();
       }
     }
 

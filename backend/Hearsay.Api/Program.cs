@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Hearsay.Api.Endpoints;
 using Hearsay.Api.Services;
@@ -8,6 +9,16 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add environment variables as configuration
 builder.Configuration.AddEnvironmentVariables();
+
+// Local development only: lets several working copies run side by side
+var backendPort = builder.Configuration["BACKEND_PORT"];
+if (builder.Environment.IsDevelopment() && !string.IsNullOrEmpty(backendPort))
+{
+    // An invalid port in the URL would make the server listen on port 80 on all network interfaces
+    if (!ushort.TryParse(backendPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port == 0)
+        throw new InvalidOperationException($"BACKEND_PORT must be a number from 1 to 65535, but is '{backendPort}'.");
+    builder.WebHost.UseUrls($"http://localhost:{port}");
+}
 
 // Configure Sentry for error tracking (optional)
 var sentryDsn = builder.Configuration["SENTRY_DSN"];

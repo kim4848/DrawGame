@@ -33,6 +33,8 @@ npx playwright test e2e/game-flow.spec.ts
 npx playwright test -g "create room and see room code"
 ```
 
+To run several working copies at the same time, give each its own ports with environment variables: `BACKEND_PORT` (default 5050; also used by the Vite proxy), `FRONTEND_PORT` (`npm run dev`, default 8083) and `E2E_PORT` (Playwright's own Vite, default 8084). They only apply to local development, not Docker. Playwright reuses whatever already runs on its ports, so check that they are free.
+
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
 There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.
@@ -42,7 +44,7 @@ There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend b
 Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 
 - **Backend** (`backend/Hearsay.Api`) — .NET 10 Minimal API, DuckDB for state, Azure Blob Storage for drawing PNGs. `Endpoints/` are thin route mappings; `GameService` holds the game logic; `DuckDbService` holds all SQL.
-- **Frontend** (`frontend/src`) — React 19 + TypeScript + Vite + Tailwind 4 + Zustand, served by nginx on port 8083, which also proxies `/api/` to `backend:5000`. All API calls go through `api.ts` using same-origin relative URLs.
+- **Frontend** (`frontend/src`) — React 19 + TypeScript + Vite + Tailwind 4 + Zustand, served by nginx on port 8083, which also proxies `/api/` to `backend:5000`. All API calls go through `api.ts` using same-origin relative URLs. Use `fetchWithTimeout` there, not `fetch`, so a call without an answer cannot lock the page (10s, 30s for drawings).
 
 ### Game flow
 
@@ -53,6 +55,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 - **Placeholder content:** `(intet ord)`, `(tom tegning)` and `(intet gæt)` are stored as entry content. `GetSasUrl` returns null for anything that is not a drawing, so a `DRAW` entry's `content` can be null in API responses and the UI must handle it.
 - **Drawing upload is two-step:** `POST /api/drawings/upload` returns a blob URL, then `POST /api/rooms/{id}/submit` records it as the entry's content. Stored URLs are private; pass them through `BlobStorageService.GetSasUrl` before returning them to clients.
 - **Timers** are per room, chosen by the host in the lobby and sent with `/start` (defaults 90s draw / 30s guess; `WORD` uses the guess timer). The client submits on expiry.
+- **Shared reveal:** `rooms.reveal_step` counts the cards everyone has moved past, across all chains. The client sends the step it is on, and `DuckDbService.AdvanceReveal` only moves on from that step once. Only the host can advance, or anyone in the room when the host has not been seen for 30s (`GameService.CanAdvanceReveal`, polled as `canAdvanceReveal`). Play again is rejected until the last card has been shown.
 - **Play again** creates a new room and sets `next_room_code` on the old one.
 
 ### Polling
@@ -63,7 +66,7 @@ No WebSockets. `useRoomPoll` polls `GET /api/rooms/{id}/poll?playerId={id}` ever
 
 - `DuckDbService` is a singleton with one shared connection. Every write must take `_writeLock` (`SemaphoreSlim(1,1)`).
 - `GetRoomById` and `GetPlayersByRoom` are cached in memory for 2 seconds. Writes to rooms or players should remove the matching `room:{id}` / `players:{roomId}` key when the change must be visible immediately.
-- `last_seen_at` updates are batched and flushed every 5 seconds.
+- `last_seen_at` updates are batched and flushed every 5 seconds. `Player.LastSeenAt` can therefore lag behind; use `GetLastSeen` when it must be exact.
 - Schema and migrations live in `InitializeAsync`, run at startup. Add columns to existing tables with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. It ends with a `CHECKPOINT`, because DuckDB cannot replay these migrations from its log after a crash; run schema changes before it. Room and player queries read columns by position, so update every `SELECT` and reader together.
 
 ### Identity, auth and premium
@@ -96,13 +99,14 @@ GET    /api/word-packs/{id}/random-word — Random word from pack
 
 # Game
 POST   /api/rooms                    — Create room
-POST   /api/rooms/{code}/join        — Join room (LOBBY only)
+POST   /api/rooms/{code}/join        — Join room (LOBBY only; a repeated `playerId` returns the same player)
 POST   /api/rooms/{code}/rejoin      — Reconnect an existing player
 GET    /api/rooms/{code}             — Room state
 POST   /api/rooms/{id}/start         — Host starts game (timers, word pack)
 GET    /api/rooms/{id}/poll          — Poll (updates last_seen_at, may auto-advance)
 POST   /api/rooms/{id}/submit        — Submit entry (advances round if all submitted)
 GET    /api/rooms/{id}/reveal        — Full chain data for reveal
+POST   /api/rooms/{id}/reveal/next   — Show the next card to everyone
 POST   /api/rooms/{id}/play-again    — Host creates follow-up room
 POST   /api/rooms/{id}/done          — Host ends the reveal
 POST   /api/drawings/upload          — Upload drawing PNG (max 5 MB)

@@ -18,10 +18,14 @@ interface GameState {
   guessTimer: number;
   nextRoomCode: string | null;
   wordPackId: string | null;
+  /** Cards everyone has moved past in the reveal, or null until the server has told us. */
+  revealStep: number | null;
+  canAdvanceReveal: boolean;
 
   setPlayer: (id: string) => void;
   setRoom: (id: string, code: string) => void;
   setHostId: (id: string) => void;
+  setRevealStep: (step: number) => void;
   updateFromPoll: (data: PollResponse) => void;
   clear: () => void;
 }
@@ -49,6 +53,8 @@ export const useGameStore = create<GameState>((set) => ({
   guessTimer: 30,
   nextRoomCode: null,
   wordPackId: null,
+  revealStep: null,
+  canAdvanceReveal: false,
 
   setPlayer: (id) => {
     localStorage.setItem('myPlayerId', id);
@@ -58,7 +64,16 @@ export const useGameStore = create<GameState>((set) => ({
   setRoom: (id, code) => {
     localStorage.setItem('myRoomId', id);
     localStorage.setItem('myRoomCode', code);
-    set({ roomId: id, roomCode: code });
+    // Polling stops when the status is DONE, so the status of the previous room must not follow along
+    set({
+      roomId: id,
+      roomCode: code,
+      roomStatus: null,
+      players: [],
+      nextRoomCode: null,
+      revealStep: null,
+      canAdvanceReveal: false,
+    });
   },
 
   setHostId: (id) => {
@@ -66,8 +81,11 @@ export const useGameStore = create<GameState>((set) => ({
     set({ hostId: id });
   },
 
+  // The reveal only moves forward, so a poll that was sent before a press cannot move it back
+  setRevealStep: (step) => set((s) => ({ revealStep: Math.max(s.revealStep ?? 0, step) })),
+
   updateFromPoll: (data) => {
-    set({
+    set((s) => ({
       roomStatus: data.status,
       currentRound: data.currentRound,
       totalRounds: data.totalRounds,
@@ -80,7 +98,9 @@ export const useGameStore = create<GameState>((set) => ({
       guessTimer: data.guessTimer ?? 30,
       nextRoomCode: data.nextRoomCode ?? null,
       wordPackId: data.wordPackId ?? null,
-    });
+      revealStep: Math.max(s.revealStep ?? 0, data.revealStep),
+      canAdvanceReveal: data.canAdvanceReveal,
+    }));
   },
 
   clear: () => {
@@ -105,6 +125,8 @@ export const useGameStore = create<GameState>((set) => ({
       guessTimer: 30,
       nextRoomCode: null,
       wordPackId: null,
+      revealStep: null,
+      canAdvanceReveal: false,
     });
   },
 }));

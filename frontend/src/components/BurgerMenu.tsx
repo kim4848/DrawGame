@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { rejoinRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAuth } from '../hooks/useAuth';
+import { useRejoin } from '../hooks/useRejoin';
 import PremiumBadge from './PremiumBadge';
 
 export default function BurgerMenu() {
   const navigate = useNavigate();
-  const { playerId, roomCode, setRoom, clear } = useGameStore();
+  const { playerId, roomCode } = useGameStore();
+  const { rejoin, rejoining } = useRejoin();
   const { user, isAuthenticated, logout } = useAuth();
   const [open, setOpen] = useState(false);
-  const [rejoining, setRejoining] = useState(false);
   const [error, setError] = useState('');
   const menuRef = useFocusTrap(open);
 
@@ -31,22 +31,10 @@ export default function BurgerMenu() {
   const canRejoin = !!playerId && !!roomCode;
 
   const handleRejoin = async () => {
-    if (!playerId || !roomCode) return;
-    setRejoining(true);
     setError('');
-    try {
-      const res = await rejoinRoom(roomCode, playerId);
-      setRoom(res.roomId, roomCode);
-      setOpen(false);
-      if (res.status === 'LOBBY') navigate('/lobby');
-      else if (res.status === 'ACTIVE') navigate('/play');
-      else if (res.status === 'REVEAL') navigate('/reveal');
-    } catch {
-      setError('Spillet er muligvis afsluttet.');
-      clear();
-    } finally {
-      setRejoining(false);
-    }
+    const failure = await rejoin();
+    if (failure) setError(failure);
+    else setOpen(false);
   };
 
   const handleLogout = () => {

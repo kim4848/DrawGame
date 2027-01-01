@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getRevealData, markDone, playAgain, joinRoom, generateOgImage } from '../api';
+import { ApiError, advanceReveal, getRevealData, markDone, playAgain, generateOgImage } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { useRoomPoll } from '../hooks/useRoomPoll';
 import { addToast } from '../store/toastStore';
@@ -10,6 +10,7 @@ import { setGameContext } from '../config/sentry';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import { joinRoomOnce } from '../utils/joinRoomOnce';
 
 const MISSING_DRAWING_TEXT = 'Ingen tegning';
 
@@ -110,14 +111,27 @@ async function exportChainAsImage(chain: ChainRevealDto): Promise<Blob> {
   });
 }
 
+/** Finds the chain and card for a shared step, which counts cards across all chains. */
+function findPosition(chains: ChainRevealDto[], step: number) {
+  let chainIndex = 0;
+  let entryIndex = step;
+  while (chainIndex < chains.length && entryIndex >= chains[chainIndex].entries.length) {
+    entryIndex -= chains[chainIndex].entries.length;
+    chainIndex++;
+  }
+  return { chainIndex, entryIndex };
+}
+
 export default function Reveal() {
   const navigate = useNavigate();
-  const { roomId, playerId, hostId, players, nextRoomCode, clear, setPlayer, setRoom, setHostId } = useGameStore();
+  const { roomId, playerId, hostId, roomStatus, players, nextRoomCode, revealStep, canAdvanceReveal, clear, setPlayer, setRoom, setHostId, setRevealStep } = useGameStore();
   const [chains, setChains] = useState<ChainRevealDto[]>([]);
-  const [chainIndex, setChainIndex] = useState(0);
-  const [entryIndex, setEntryIndex] = useState(0);
+  const { chainIndex, entryIndex } = findPosition(chains, revealStep ?? 0);
   const [loaded, setLoaded] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [starting, setStarting] = useState(false);
+  const [followState, setFollowState] = useState<'ok' | 'failed' | 'retrying'>('ok');
   const [exporting, setExporting] = useState(false);
   const [ogImageUrl, setOgImageUrl] = useState<string | undefined>();
 
@@ -190,7 +204,7 @@ export default function Reveal() {
   }, [roomId, playerId]);
 
   // Non-host: auto-join new room when host starts play-again
-  useEffect(() => {
+  const followHost = useCallback(() => {
     if (!nextRoomCode || !playerId) return;
     const isHost = playerId === hostId;
     if (isHost) return;
@@ -198,17 +212,27 @@ export default function Reveal() {
     const myName = players.find((p) => p.id === playerId)?.name;
     if (!myName) return;
 
-    joinRoom(nextRoomCode, myName).then((res) => {
+    joinRoomOnce(nextRoomCode, myName).then((res) => {
+      // The player may have left for the front page while waiting
+      if (useGameStore.getState().playerId !== playerId) return;
       setPlayer(res.playerId);
       setRoom(res.roomId, nextRoomCode);
       setHostId('');
       navigate('/lobby');
-    }).catch(() => {
-      addToast('Kunne ikke deltage i nyt spil.', 'error');
+    }).catch((e: unknown) => {
+      if (useGameStore.getState().playerId !== playerId) return;
+      // The server explains a refusal in Danish, for example when the new game has started
+      addToast(e instanceof ApiError && e.status < 500 ? e.message : 'Kunne ikke deltage i nyt spil.', 'error');
+      setFollowState('failed');
     });
   }, [nextRoomCode, playerId, hostId, players, navigate, setPlayer, setRoom, setHostId]);
+  useEffect(followHost, [followHost]);
 
-  if (!loaded) {
+  // The others do not press anything, so a new card could otherwise appear below the screen
+  const showNewestCard = useCallback(() => actionsRef.current?.scrollIntoView({ block: 'nearest' }), []);
+  useEffect(showNewestCard, [revealStep, loaded, showNewestCard]);
+
+  if (!loaded || revealStep === null) {
     return (
       <div className="clay-bg flex items-center justify-center">
         <p className="text-warm-mid text-lg font-heading font-medium">Indlæser...</p>
@@ -251,6 +275,15 @@ export default function Reveal() {
       }
     };
 
+    let hostMessage = 'Venter på at værten starter nyt spil...';
+    if (followState !== 'ok') hostMessage = 'Du kom ikke med i det nye spil.';
+    // Play again also sets DONE, but then there is a new room to follow the host into
+    if (!nextRoomCode) {
+      if (roomStatus === 'DONE') hostMessage = 'Værten har afsluttet spillet.';
+      // The others can only turn the cards while the host is gone
+      else if (canAdvanceReveal) hostMessage = 'Værten er væk lige nu.';
+    }
+
     return (
       <div className="clay-bg flex flex-col items-center justify-center p-4">
         <div className="clay-card p-8 text-center max-w-md">
@@ -281,7 +314,16 @@ export default function Reveal() {
               </>
             ) : (
               <>
-                <p className="text-warm-mid text-sm font-medium">Venter på at værten starter nyt spil...</p>
+                <p className="text-warm-mid text-sm font-medium">{hostMessage}</p>
+                {followState !== 'ok' && (
+                  <button
+                    onClick={() => { setFollowState('retrying'); followHost(); }}
+                    disabled={followState === 'retrying'}
+                    className="clay-btn clay-btn-primary px-8 py-3 text-lg"
+                  >
+                    {followState === 'retrying' ? 'Prøver igen...' : 'Prøv igen'}
+                  </button>
+                )}
                 <button
                   onClick={() => { clear(); navigate('/'); }}
                   className="clay-btn clay-btn-soft px-8 py-3 text-lg"
@@ -300,12 +342,17 @@ export default function Reveal() {
   const visibleEntries = chain.entries.slice(0, entryIndex + 1);
   const hasMore = entryIndex < chain.entries.length - 1;
 
-  const handleNext = () => {
-    if (hasMore) {
-      setEntryIndex(entryIndex + 1);
-    } else {
-      setChainIndex(chainIndex + 1);
-      setEntryIndex(0);
+  const handleNext = async () => {
+    if (!roomId || !playerId || advancing) return;
+    setAdvancing(true);
+    try {
+      const res = await advanceReveal(roomId, playerId, revealStep);
+      setRevealStep(res.revealStep);
+    } catch (e: unknown) {
+      // A failed fetch has an English message from the browser
+      addToast(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Kunne ikke vise næste kort. Prøv igen.', 'error');
+    } finally {
+      setAdvancing(false);
     }
   };
 
@@ -333,6 +380,7 @@ export default function Reveal() {
               <img
                 src={entry.content || ''}
                 alt={`Tegning af ${entry.playerName}`}
+                onLoad={i === entryIndex ? showNewestCard : undefined}
                 className="w-full rounded-[var(--radius-clay-sm)] border-2 border-warm-border"
               />
             ) : (
@@ -344,7 +392,7 @@ export default function Reveal() {
         ))}
       </div>
 
-      <div className="flex gap-3">
+      <div ref={actionsRef} className="flex flex-wrap items-center justify-center gap-3 scroll-mb-4">
         {!hasMore && (
           <button
             onClick={handleShareChain}
@@ -354,12 +402,17 @@ export default function Reveal() {
             {exporting ? 'Eksporterer...' : 'Del kæde'}
           </button>
         )}
-        <button
-          onClick={handleNext}
-          className="clay-btn clay-btn-primary px-8 py-3 text-lg"
-        >
-          {hasMore ? 'Næste' : chainIndex < chains.length - 1 ? 'Næste kæde' : 'Se resultat'}
-        </button>
+        {canAdvanceReveal ? (
+          <button
+            onClick={handleNext}
+            disabled={advancing}
+            className="clay-btn clay-btn-primary px-8 py-3 text-lg"
+          >
+            {hasMore ? 'Næste' : chainIndex < chains.length - 1 ? 'Næste kæde' : 'Se resultat'}
+          </button>
+        ) : (
+          <p className="text-warm-mid font-medium">Værten bladrer for alle.</p>
+        )}
       </div>
       </div>
     </>

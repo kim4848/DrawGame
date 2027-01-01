@@ -16,4 +16,6 @@ public class Room
     public bool IsPublic { get; set; } = false;
     public int? MinPlayers { get; set; }
     public int? MaxPlayers { get; set; }
+    // Number of cards everyone has moved past in the reveal, counted across all chains
+    public int RevealStep { get; set; }
 }

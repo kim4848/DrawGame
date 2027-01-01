@@ -2,6 +2,38 @@
  * Network resilience utilities for API calls and polling
  */
 
+const DEFAULT_TIMEOUT_MS = 10000;
+
+/** The server answered with an error, as opposed to a failed connection. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** The server did not answer in time. It may still have received the request. */
+export class TimeoutError extends Error {
+  constructor() {
+    super('Serveren svarer ikke. Prøv igen.');
+  }
+}
+
+/** Like fetch, but gives up when the whole answer has not arrived in time. */
+export async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  // Not cleared when fetch returns, since the body can hang too. Aborting a finished request does nothing.
+  setTimeout(() => controller.abort(new TimeoutError()), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    // Older browsers ignore the reason given to abort
+    throw controller.signal.aborted ? new TimeoutError() : error;
+  }
+}
+
 export interface RetryOptions {
   maxRetries?: number;
   initialDelayMs?: number;
@@ -15,9 +47,11 @@ const DEFAULT_RETRY_OPTIONS: Required<RetryOptions> = {
   initialDelayMs: 1000,
   maxDelayMs: 10000,
   backoffMultiplier: 2,
-  shouldRetry: (error: Error) => {
+  shouldRetry: (error: Error, attempt: number) => {
+    // The player has already waited a long time, so only try once more
+    if (error instanceof TimeoutError) return attempt === 0;
     // Retry on network errors, not on client errors (4xx)
-    return !error.message.includes('HTTP 4');
+    return !(error instanceof ApiError && error.status < 500);
   }
 };
 

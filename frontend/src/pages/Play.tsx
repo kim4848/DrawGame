@@ -18,14 +18,15 @@ export default function Play() {
   const navigate = useNavigate();
   const {
     roomId, playerId, roomStatus, currentRound, totalRounds, roundType,
-    assignment, hasSubmitted, drawTimer, guessTimer, wordPackId
+    assignment, hasSubmitted, drawTimer, guessTimer, wordPackId, players
   } = useGameStore();
 
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingRound, setSubmittingRound] = useState<number | null>(null);
   const [wordInput, setWordInput] = useState('');
   const [wordEmoji, setWordEmoji] = useState('');
   const [guessInput, setGuessInput] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  // Remembered per round, since the answer can arrive after the next round has begun
+  const [submittedRound, setSubmittedRound] = useState<number | null>(null);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
 
@@ -88,52 +89,54 @@ export default function Play() {
   const [lastResetRound, setLastResetRound] = useState(currentRound);
   if (lastResetRound !== currentRound) {
     setLastResetRound(currentRound);
-    setSubmitted(false);
     setWordInput('');
     setWordEmoji('');
     setGuessInput('');
-    setSubmitting(false);
   }
 
-  const isSubmitted = submitted || hasSubmitted;
+  const isSubmitted = submittedRound === currentRound || hasSubmitted;
+  const submitting = submittingRound === currentRound;
+
+  const handleSubmitError = useCallback((round: number, message: string) => {
+    if (useGameStore.getState().currentRound !== round) return;
+    addToast(message, 'error');
+    setSubmittingRound(null);
+  }, []);
 
   const handleWordSubmit = useCallback(async () => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       const content = wordInput.trim() || '(intet ord)';
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'WORD', content);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, wordInput, submitting]);
+  }, [roomId, playerId, assignment, currentRound, wordInput, submitting, handleSubmitError]);
 
   const handleDrawSubmit = useCallback(async (blob: Blob) => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       const blobUrl = await uploadDrawing(roomId, assignment.chainId, currentRound, blob);
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'DRAW', blobUrl);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende tegning. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende tegning. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, submitting]);
+  }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
   const handleGuessSubmit = useCallback(async (guess: string) => {
     if (!roomId || !playerId || !assignment || submitting) return;
-    setSubmitting(true);
+    setSubmittingRound(currentRound);
     try {
       await submitEntry(roomId, playerId, assignment.chainId, currentRound, 'GUESS', guess);
-      setSubmitted(true);
+      setSubmittedRound(currentRound);
     } catch {
-      addToast('Kunne ikke indsende gæt. Prøv igen.', 'error');
-      setSubmitting(false);
+      handleSubmitError(currentRound, 'Kunne ikke indsende gæt. Prøv igen.');
     }
-  }, [roomId, playerId, assignment, currentRound, submitting]);
+  }, [roomId, playerId, assignment, currentRound, submitting, handleSubmitError]);
 
   const handleTimerExpire = useCallback(() => {
     if (isSubmitted || submitting) return;
@@ -152,12 +155,21 @@ export default function Play() {
   }, [isSubmitted, submitting, roundType, handleWordSubmit, handleDrawSubmit, handleGuessSubmit, guessInput]);
 
   if (isSubmitted) {
+    // Right after submitting, the last poll still lists this player as missing
+    const missingNames = players
+      .filter((p) => !p.hasSubmitted && p.id !== playerId)
+      .map((p) => p.name)
+      .join(', ');
+
     return (
       <div className="clay-bg flex flex-col items-center justify-center p-4 min-h-screen">
         <div className="clay-card p-6 sm:p-8 text-center max-w-sm">
           <div className="text-4xl mb-4 animate-clay-bounce">&#9203;</div>
           <h2 className="font-heading text-xl sm:text-2xl font-semibold text-warm-dark">Venter på de andre spillere...</h2>
           <p className="text-warm-mid mt-2 text-sm sm:text-base">Runde {currentRound + 1} af {totalRounds}</p>
+          {missingNames && (
+            <p className="text-warm-dark font-medium mt-3 text-sm sm:text-base wrap-anywhere">Mangler: {missingNames}</p>
+          )}
           {!isConnected && (
             <p className="text-red-600 mt-3 text-xs">⚠️ Ingen forbindelse</p>
           )}

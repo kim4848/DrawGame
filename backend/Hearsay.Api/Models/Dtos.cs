@@ -8,7 +8,8 @@ public record CreateRoomRequest(
 );
 public record CreateRoomResponse(string RoomId, string RoomCode, string PlayerId);
 
-public record JoinRoomRequest(string Name);
+/// <param name="PlayerId">Chosen by the client, so that it can repeat a join whose answer was lost without joining twice.</param>
+public record JoinRoomRequest(string Name, string? PlayerId = null);
 public record JoinRoomResponse(string RoomId, string PlayerId);
 
 public record RejoinRequest(string PlayerId);
@@ -37,7 +38,9 @@ public record PollResponse(
     string? WordPackId = null,
     int? CurrentPlayers = null,
     int? MinPlayers = null,
-    int? MaxPlayers = null
+    int? MaxPlayers = null,
+    int RevealStep = 0,
+    bool CanAdvanceReveal = false
 );
 
 public record RoomStateResponse(string RoomId, string Code, string Status, string HostId, List<PlayerDto> Players);
@@ -45,6 +48,9 @@ public record RoomStateResponse(string RoomId, string Code, string Status, strin
 public record ChainEntryRevealDto(int RoundNumber, string Type, string? Content, string PlayerName);
 public record ChainRevealDto(string OriginPlayerName, List<ChainEntryRevealDto> Entries);
 public record RevealResponse(List<ChainRevealDto> Chains);
+
+public record AdvanceRevealRequest(string PlayerId, int Step);
+public record AdvanceRevealResponse(int RevealStep);
 
 public record PlayAgainRequest(string PlayerId);
 public record PlayAgainResponse(string RoomId, string RoomCode, string PlayerId);

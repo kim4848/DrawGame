@@ -1,19 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { createRoom, joinRoom } from '../api';
+import { createRoom } from '../api';
 import { useGameStore } from '../store/gameStore';
 import { addToast } from '../store/toastStore';
+import ContinueGame from '../components/ContinueGame';
 import DrawingCarousel from '../components/DrawingCarousel';
 import AdBanner from '../components/AdBanner';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
 import { analytics } from '../utils/analytics';
+import { joinRoomOnce } from '../utils/joinRoomOnce';
 
 export default function Home() {
   const navigate = useNavigate();
   const { code: urlCode } = useParams<{ code: string }>();
-  const { setPlayer, setRoom, setHostId } = useGameStore();
+  const { playerId, roomCode, setPlayer, setRoom, setHostId } = useGameStore();
+  // A link to another room is for joining that room
+  const showContinue = !urlCode || urlCode.toUpperCase() === roomCode;
 
   const [name, setName] = useState('');
   const [joinCode, setJoinCode] = useState(urlCode?.toUpperCase() || '');
@@ -56,7 +60,7 @@ export default function Home() {
     if (!name.trim() || !joinCode.trim()) return;
     setLoading(true);
     try {
-      const res = await joinRoom(joinCode.trim().toUpperCase(), name.trim());
+      const res = await joinRoomOnce(joinCode.trim().toUpperCase(), name.trim());
       setPlayer(res.playerId);
       setRoom(res.roomId, joinCode.trim().toUpperCase());
       setHostId('');
@@ -83,6 +87,10 @@ export default function Home() {
       >
         Hvordan spiller man?
       </button>
+
+      {showContinue && playerId && roomCode && (
+        <ContinueGame key={playerId} roomCode={roomCode} playerId={playerId} />
+      )}
 
       <DrawingCarousel />
 
