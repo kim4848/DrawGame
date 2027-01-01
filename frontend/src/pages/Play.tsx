@@ -13,6 +13,7 @@ import { getRandomWord, type RandomWord } from '../utils/wordGenerator';
 import { setGameContext } from '../config/sentry';
 import { MetaTags } from '../components/MetaTags';
 import { metaPresets } from '../config/metaPresets';
+import { drawingKey } from '../utils/savedDrawing';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -296,6 +297,8 @@ export default function Play() {
 
         {roundType === 'DRAW' && assignment?.content && (
           <DrawCanvas
+            key={currentRound}
+            saveKey={drawingKey(roomId, playerId, currentRound)}
             prompt={assignment.content}
             onSubmit={(blob) => handleDrawSubmit(blob)}
             disabled={submitting}
