@@ -1,19 +1,31 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/gameStore';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAuth } from '../hooks/useAuth';
 import { useRejoin } from '../hooks/useRejoin';
+import { hasUnseenNews, markNewsSeen } from '../utils/news';
 import PremiumBadge from './PremiumBadge';
+
+// Leaving these pages could cost the player a drawing
+const GAME_PAGES = ['/lobby', '/play', '/reveal'];
 
 export default function BurgerMenu() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { playerId, roomCode } = useGameStore();
   const { rejoin, rejoining } = useRejoin();
   const { user, isAuthenticated, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const menuRef = useFocusTrap(open);
+
+  const showNews = !GAME_PAGES.includes(pathname);
+  const showNewsDot = showNews && pathname !== '/nyheder' && hasUnseenNews();
+
+  useEffect(() => {
+    if (pathname === '/nyheder') markNewsSeen();
+  }, [pathname]);
 
   const isPremium = isAuthenticated && (user as { isPremium?: boolean } | null)?.isPremium === true;
 
@@ -52,10 +64,13 @@ export default function BurgerMenu() {
     <div className="fixed top-4 right-4 z-50">
       <button
         onClick={() => setOpen(!open)}
-        className="w-10 h-10 flex flex-col items-center justify-center gap-1.5 bg-white rounded-[var(--radius-clay-sm)] border-3 border-warm-border hover:bg-cream-dark"
+        className="relative w-10 h-10 flex flex-col items-center justify-center gap-1.5 bg-white rounded-[var(--radius-clay-sm)] border-3 border-warm-border hover:bg-cream-dark"
         style={{ boxShadow: '3px 3px 0px var(--color-card-shadow)' }}
-        aria-label="Menu"
+        aria-label={showNewsDot ? 'Menu, der er nyheder' : 'Menu'}
       >
+        {showNewsDot && (
+          <span data-testid="news-dot" className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-coral border-2 border-white" />
+        )}
         <span className={`block w-5 h-0.5 bg-warm-dark transition-transform ${open ? 'rotate-45 translate-y-2' : ''}`} />
         <span className={`block w-5 h-0.5 bg-warm-dark transition-opacity ${open ? 'opacity-0' : ''}`} />
         <span className={`block w-5 h-0.5 bg-warm-dark transition-transform ${open ? '-rotate-45 -translate-y-2' : ''}`} />
@@ -94,6 +109,20 @@ export default function BurgerMenu() {
           )}
 
           <div className="border-t border-warm-border pt-2 mt-2 space-y-1">
+            {showNews && (
+              <button
+                onClick={() => navigateTo('/nyheder')}
+                className="w-full flex items-center gap-2 text-left px-3 py-2 text-sm font-medium text-warm-dark hover:bg-cream-light rounded"
+              >
+                Nyheder
+                {showNewsDot && (
+                  <>
+                    <span data-testid="news-dot" className="w-2.5 h-2.5 rounded-full bg-coral" />
+                    <span className="sr-only">(nyt)</span>
+                  </>
+                )}
+              </button>
+            )}
             {isAuthenticated ? (
               <>
                 <button

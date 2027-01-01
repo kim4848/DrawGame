@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { PlayerDto, AssignmentDto, PollResponse } from '../types';
+import { safeLocalStorageGet } from '../utils/network';
 
 interface GameState {
   playerId: string | null;
@@ -32,10 +33,10 @@ interface GameState {
 
 function loadFromStorage() {
   return {
-    playerId: localStorage.getItem('myPlayerId'),
-    roomId: localStorage.getItem('myRoomId'),
-    roomCode: localStorage.getItem('myRoomCode'),
-    hostId: localStorage.getItem('myHostId'),
+    playerId: safeLocalStorageGet('myPlayerId'),
+    roomId: safeLocalStorageGet('myRoomId'),
+    roomCode: safeLocalStorageGet('myRoomCode'),
+    hostId: safeLocalStorageGet('myHostId'),
   };
 }
 

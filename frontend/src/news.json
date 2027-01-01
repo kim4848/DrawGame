@@ -1,0 +1,32 @@
+[
+  {
+    "id": 5,
+    "date": "2027-01-01",
+    "title": "Se afsløringen sammen",
+    "text": "Værten bladrer, og alle ser det samme kort."
+  },
+  {
+    "id": 4,
+    "date": "2027-01-01",
+    "title": "Find tilbage til spillet",
+    "text": "Lukkede du fanen? Tryk på \"Fortsæt spillet\" på forsiden."
+  },
+  {
+    "id": 3,
+    "date": "2027-01-01",
+    "title": "Se, hvem I venter på",
+    "text": "Når du er færdig med en runde, kan du se, hvem der mangler."
+  },
+  {
+    "id": 2,
+    "date": "2027-01-01",
+    "title": "Se, om værten er gået",
+    "text": "Når spillet er slut, kan du se, om værten er væk eller har afsluttet spillet."
+  },
+  {
+    "id": 1,
+    "date": "2026-12-26",
+    "title": "Spil med nye folk",
+    "text": "Opret et offentligt spil, eller tryk på \"Find spil\" på forsiden for at være med i andres."
+  }
+]

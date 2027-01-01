@@ -1,0 +1,31 @@
+name: News
+
+# Kept apart from ci.yml, which deploy.yml also runs, so this can never stop a release
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  news:
+    name: News for the players
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The check compares with main and reads the commit messages
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Test the check
+        run: node --test scripts/check-news.test.mjs
+
+      - name: Check for news
+        run: node scripts/check-news.mjs
