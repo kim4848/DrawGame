@@ -16,7 +16,7 @@ import type { PlayerDto } from '../types';
 
 export default function Lobby() {
   const navigate = useNavigate();
-  const { roomId, roomCode, playerId, hostId, roomStatus, players } = useGameStore();
+  const { roomId, roomCode, playerId, hostId, roomStatus, players, canAdvanceReveal } = useGameStore();
 
   useRoomPoll();
 
@@ -68,6 +68,8 @@ export default function Lobby() {
   };
 
   const isHost = playerId === hostId;
+  // The others can only advance when the host has not been seen for a while, also before the game starts
+  const hostIsAway = !isHost && canAdvanceReveal;
   const canStart = isHost && players.length >= 2;
 
   const timerConfig = {
@@ -214,7 +216,9 @@ export default function Lobby() {
           </button>
         </div>
       ) : (
-        <p className="text-warm-mid text-base sm:text-lg font-medium text-center px-4">Venter på at værten starter spillet...</p>
+        <p className="text-warm-mid text-base sm:text-lg font-medium text-center px-4">
+          {hostIsAway ? 'Værten er væk lige nu.' : 'Venter på at værten starter spillet...'}
+        </p>
       )}
       </div>
       <ConfirmModal

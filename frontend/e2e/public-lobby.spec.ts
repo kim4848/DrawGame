@@ -100,6 +100,52 @@ test.describe('Public Lobby', () => {
     await player.close();
   });
 
+  test('hides a room while the host is away, and tells those who wait in it', async ({ browser }) => {
+    test.setTimeout(150_000); // The host only counts as gone after 30s
+    const AWAY = 'Værten er væk lige nu.';
+    const WAITING = 'Venter på at værten starter spillet...';
+    const open = async () => (await browser.newContext({ viewport: { width: 390, height: 760 } })).newPage();
+    const [host, guest, viewer, late, otherHost, otherGuest] = await Promise.all(Array.from({ length: 6 }, open));
+    const roomCode = await createRoom(host);
+    const privateCode = await createRoom(otherHost, { isPublic: false });
+    const join = async (page: Page, code: string, name: string) => {
+      await page.goto(`/join/${code}`);
+      await page.getByPlaceholder('Dit navn').fill(name);
+      await page.getByRole('button', { name: 'Deltag i spil' }).click();
+      await expect(page).toHaveURL('/lobby');
+    };
+    await join(guest, roomCode, 'Amina');
+    await join(otherGuest, privateCode, 'Ali');
+    await viewer.goto('/find-spil');
+
+    // Longer than the limit, with the host there all the time
+    const end = Date.now() + 35_000;
+    while (Date.now() < end) {
+      await expect(roomCard(viewer, roomCode)).toBeVisible({ timeout: 4000 });
+      expect(await guest.getByText(AWAY).count()).toBe(0);
+      await viewer.waitForTimeout(1000);
+    }
+    await expect(guest.getByText(WAITING)).toBeVisible();
+
+    await Promise.all([host.goto('about:blank'), otherHost.goto('about:blank')]);
+    await Promise.all([
+      expect(roomCard(viewer, roomCode)).toHaveCount(0, { timeout: 45_000 }),
+      expect(guest.getByText(AWAY)).toBeVisible({ timeout: 45_000 }),
+      expect(otherGuest.getByText(AWAY)).toBeVisible({ timeout: 45_000 }),
+    ]);
+    expect(await guest.getByText(WAITING).count()).toBe(0);
+    await join(late, roomCode, 'Jonas');
+    await expect(late.getByText(AWAY)).toBeVisible({ timeout: 5000 });
+
+    await host.goto('/lobby');
+    await Promise.all([
+      expect(roomCard(viewer, roomCode)).toBeVisible({ timeout: 15_000 }),
+      expect(guest.getByText(WAITING)).toBeVisible({ timeout: 15_000 }),
+    ]);
+    expect(await guest.getByText(AWAY).count()).toBe(0);
+    await Promise.all([host, guest, viewer, late, otherHost, otherGuest].map((p) => p.context().close()));
+  });
+
   test('public lobby page is mobile responsive', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 }); // iPhone SE
 

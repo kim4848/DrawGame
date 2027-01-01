@@ -131,6 +131,32 @@ public class LobbyTests : IClassFixture<TestWebApplicationFactory>
         Assert.Equal(HttpStatusCode.BadRequest, (await Start(room)).StatusCode);
     }
 
+    [Fact]
+    public async Task PublicRooms_HideARoomWhileTheHostIsAway()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var code = id[..6].ToUpperInvariant();
+        await _db.CreateRoom(new Room { Id = id, Code = code, HostId = id + "-host", Status = "LOBBY", IsPublic = true, CreatedAt = DateTime.UtcNow });
+        await _db.AddPlayer(new Player { Id = id + "-host", RoomId = id, Name = "Host", LastSeenAt = DateTime.UtcNow.AddSeconds(-31), JoinedAt = DateTime.UtcNow.AddMinutes(-2) });
+        Assert.DoesNotContain(code, await PublicRoomCodes());
+
+        // The room can still be joined with the code, and the guest being there does not bring it back
+        var room = new CreateRoomResponse(id, code, id + "-host");
+        var guest = await Join(room, "Amina");
+        Assert.True((await Poll(room, guest)).CanAdvanceReveal);
+        Assert.DoesNotContain(code, await PublicRoomCodes());
+
+        // Back at once, before the time is saved in the database
+        await Poll(room, room.PlayerId);
+        Assert.Contains(code, await PublicRoomCodes());
+        Assert.False((await Poll(room, guest)).CanAdvanceReveal);
+        await _db.FlushLastSeen(DateTime.UtcNow);
+        Assert.Contains(code, await PublicRoomCodes());
+    }
+
+    private async Task<IEnumerable<string>> PublicRoomCodes() =>
+        (await _client.GetFromJsonAsync<PublicRoomsResponse>("/api/rooms/public"))!.Rooms.Select(r => r.RoomCode);
+
     private async Task AssertEveryPlayerHasAChain(CreateRoomResponse room, int playerCount)
     {
         var chains = await _db.GetChainsByRoom(room.RoomId);
