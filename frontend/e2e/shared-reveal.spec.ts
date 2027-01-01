@@ -62,7 +62,7 @@ async function expectCard(page: Page, names: string[], chain: number, card: numb
 
 test.describe('Shared reveal', () => {
   test('all four players follow the host to the end and into the next game', async ({ browser }) => {
-    test.slow(); // Twenty cards, each waiting for the other players to poll
+    test.setTimeout(150000); // Twenty cards, each waiting for the other players to poll
     const names = ['Mette', 'Jonas', 'Sofie', 'Ali'];
     const cardsPerChain = names.length + 1;
     const { pages, closeAll } = await openReveal(browser, names);
@@ -86,6 +86,13 @@ test.describe('Shared reveal', () => {
     for (const p of others) await expect(p.getByText(/Venter på at værten/)).toBeVisible({ timeout: 5000 });
     await host.getByRole('button', { name: 'Spil igen' }).click();
     for (const p of pages) await expect(p).toHaveURL('/lobby', { timeout: 15000 });
+
+    // Everyone keeps following the new game
+    for (const p of pages) {
+      for (const name of names) await expect(p.getByText(name, { exact: true })).toBeVisible({ timeout: 10000 });
+    }
+    await host.getByRole('button', { name: 'Start spillet' }).click();
+    for (const p of pages) await expect(p).toHaveURL('/play', { timeout: 10000 });
 
     await closeAll();
   });
