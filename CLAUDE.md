@@ -33,6 +33,8 @@ npx playwright test e2e/game-flow.spec.ts
 npx playwright test -g "create room and see room code"
 ```
 
+To run several working copies at the same time, give each its own ports with environment variables: `BACKEND_PORT` (default 5050; also used by the Vite proxy), `FRONTEND_PORT` (`npm run dev`, default 8083) and `E2E_PORT` (Playwright's own Vite, default 8084). They only apply to local development, not Docker. Playwright reuses whatever already runs on its ports, so check that they are free.
+
 The backend requires the .NET 10 SDK; older SDKs fail with `MSB1003` (no `.slnx` support) or `NETSDK1045`.
 
 There are no frontend unit tests. CI (`.github/workflows/ci.yml`) runs backend build and tests, frontend lint and build, the Playwright tests (one job per browser profile), and both Docker builds. All e2e tests run in Chromium; the mobile profiles only run the specs listed in `playwright.config.ts`. It runs on pull requests, and as part of the deploy workflow on push to `main`.

@@ -9,6 +9,11 @@ var builder = WebApplication.CreateBuilder(args);
 // Add environment variables as configuration
 builder.Configuration.AddEnvironmentVariables();
 
+// Local development only: lets several working copies run side by side
+var backendPort = builder.Configuration["BACKEND_PORT"];
+if (builder.Environment.IsDevelopment() && !string.IsNullOrEmpty(backendPort))
+    builder.WebHost.UseUrls($"http://localhost:{backendPort}");
+
 // Configure Sentry for error tracking (optional)
 var sentryDsn = builder.Configuration["SENTRY_DSN"];
 if (!string.IsNullOrEmpty(sentryDsn))
