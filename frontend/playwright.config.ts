@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Game logic is the same in every browser, so the full suite only runs in Chromium.
 // The mobile profiles run the layout, drawing and basic game flow tests.
-const mobileTests = ['mobile-responsiveness.spec.ts', 'color-picker.spec.ts', 'game-flow.spec.ts', 'draw-dot.spec.ts'];
+const mobileTests = ['mobile-responsiveness.spec.ts', 'color-picker.spec.ts', 'game-flow.spec.ts', 'draw-dot.spec.ts', 'saved-drawing.spec.ts'];
 
 // Choose other ports to run the tests from several working copies at the same time.
 const backendUrl = `http://localhost:${process.env.BACKEND_PORT || '5050'}`;

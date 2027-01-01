@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { PlayerDto, AssignmentDto, PollResponse } from '../types';
+import { discardDrawing, drawingKey } from '../utils/savedDrawing';
 import { safeLocalStorageGet } from '../utils/network';
 
 interface GameState {
@@ -91,6 +92,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   setRevealStep: (step) => set((s) => ({ revealStep: Math.max(s.revealStep ?? 0, step) })),
 
   updateFromPoll: (data) => {
+    const { roomId, playerId } = get();
+    const isDrawing = data.status === 'ACTIVE' && data.roundType === 'DRAW' && !data.hasSubmitted;
+    discardDrawing(isDrawing ? drawingKey(roomId, playerId, data.currentRound) : undefined);
     set((s) => ({
       roomStatus: data.status,
       currentRound: data.currentRound,
@@ -117,6 +121,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   clear: () => {
+    discardDrawing();
     localStorage.removeItem('myPlayerId');
     localStorage.removeItem('myRoomId');
     localStorage.removeItem('myRoomCode');

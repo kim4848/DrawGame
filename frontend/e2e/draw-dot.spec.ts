@@ -1,54 +1,8 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { openToolMenu, playThroughApi } from './helpers';
+import { test, expect } from '@playwright/test';
+import { BLACK, RED, expectUndo, inkArea, openDrawing, undoButton } from './drawing';
+import { openToolMenu } from './helpers';
 
 test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-
-const undoButton = (page: Page) => page.getByRole('button', { name: 'Fortryd' });
-
-async function openDrawing(page: Page): Promise<Locator> {
-  const request = page.request;
-  const game = await playThroughApi(request, ['Mette', 'Ali'], 'ACTIVE');
-  for (const playerId of game.playerIds) {
-    const poll = await (await request.get(`/api/rooms/${game.roomId}/poll?playerId=${playerId}`)).json();
-    const res = await request.post(`/api/rooms/${game.roomId}/submit`, {
-      data: { playerId, chainId: poll.assignment.chainId, round: 0, type: 'WORD', content: 'kat' },
-    });
-    expect(res.ok()).toBe(true);
-  }
-  await page.addInitScript(([roomId, roomCode, playerId]) => {
-    localStorage.setItem('myRoomId', roomId);
-    localStorage.setItem('myRoomCode', roomCode);
-    localStorage.setItem('myPlayerId', playerId);
-  }, [game.roomId, game.roomCode, game.playerIds[0]]);
-  await page.goto('/play');
-  const canvas = page.getByRole('img', { name: 'Tegneområde for: kat' });
-  await expect(canvas).toBeVisible();
-  return canvas;
-}
-
-/** The area with the given color, in CSS pixels from the corner of the canvas. */
-function inkArea(canvas: Locator, [r, g, b]: number[]) {
-  return canvas.evaluate((el: HTMLCanvasElement, [r, g, b]) => {
-    const { data, width, height } = el.getContext('2d')!.getImageData(0, 0, el.width, el.height);
-    let [left, top, right, bottom] = [width, height, -1, -1];
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] !== r || data[i + 1] !== g || data[i + 2] !== b) continue;
-      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
-      [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
-    }
-    if (right < 0) return null;
-    const scale = width / el.clientWidth;
-    return { x: (left + right + 1) / 2 / scale, y: (top + bottom + 1) / 2 / scale, size: (right - left + 1) / scale };
-  }, [r, g, b]);
-}
-
-const BLACK = [0, 0, 0];
-const RED = [255, 0, 0];
-
-async function expectUndo(page: Page, enabled: boolean) {
-  await openToolMenu(page);
-  await expect(undoButton(page)).toBeEnabled({ enabled });
-}
 
 test.describe('A tap on the drawing', () => {
   test('makes one dot and one undo step, in the chosen color and size', async ({ page }) => {
