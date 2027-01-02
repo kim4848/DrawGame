@@ -397,13 +397,18 @@ public class DuckDbService : IDisposable
 
     // Player operations
 
-    /// <summary>Returns false, and changes nothing, if the id is already taken or the room is not in the lobby as required.</summary>
+    /// <summary>
+    /// Returns false, and changes nothing, if the id is already taken or the room is not in the lobby as required.
+    /// If another player in the room has the same name, a number is added to <see cref="Player.Name"/>.
+    /// </summary>
     public async Task<bool> AddPlayer(Player player, bool onlyInLobby = false)
     {
         await _writeLock.WaitAsync();
         try
         {
             if (onlyInLobby && !await IsInLobby(player.RoomId)) return false;
+
+            player.Name = PlayerNames.MakeUnique(player.Name, await GetPlayerNames(player.RoomId));
 
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = "INSERT INTO players (id, room_id, name, user_id, last_seen_at, joined_at) VALUES ($id, $room_id, $name, $user_id, $last_seen_at, $joined_at) ON CONFLICT DO NOTHING";
@@ -421,6 +426,18 @@ public class DuckDbService : IDisposable
         {
             _writeLock.Release();
         }
+    }
+
+    private async Task<List<string>> GetPlayerNames(string roomId)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT name FROM players WHERE room_id = $room_id";
+        cmd.Parameters.Add(new DuckDBParameter("room_id", roomId));
+        var names = new List<string>();
+        using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            names.Add(reader.GetString(0));
+        return names;
     }
 
     /// <summary>Changes nothing if the game has started or the player is not in the room.</summary>

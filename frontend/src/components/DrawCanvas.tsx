@@ -1,7 +1,10 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
+import { loadDrawing, saveDrawing } from '../utils/savedDrawing';
 
 interface DrawCanvasProps {
   prompt: string;
+  /** The drawing is kept on the device under this key, in case the page is closed or reloaded. */
+  saveKey: string;
   onSubmit: (blob: Blob) => void;
   disabled: boolean;
 }
@@ -9,7 +12,7 @@ interface DrawCanvasProps {
 const COLORS = ['#000000', '#FF0000', '#0000FF', '#00AA00', '#FF8800', '#8800FF', '#FF00FF', '#888888'];
 const MAX_UNDO = 30;
 
-export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasProps) {
+export default function DrawCanvas({ prompt, saveKey, onSubmit, disabled }: DrawCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [color, setColor] = useState('#000000');
   const [brushSize, setBrushSize] = useState(4);
@@ -22,6 +25,9 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
   /** Only set while drawing. */
   const lastPos = useRef<{ x: number; y: number } | null>(null);
   const hasDrawn = useRef(false);
+  const isRestoring = useRef(false);
+  const latestSave = useRef(0);
+  const isSaving = useRef(false);
   const undoStack = useRef<ImageData[]>([]);
   const redoStack = useRef<ImageData[]>([]);
   const [canUndo, setCanUndo] = useState(false);
@@ -90,7 +96,65 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     ctx.fillRect(0, 0, displayWidth, maxHeight);
     undoStack.current = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
     redoStack.current = [];
-  }, []);
+
+    const saved = loadDrawing(saveKey);
+    if (!saved) return;
+    let active = true;
+    isRestoring.current = true;
+    const image = new Image();
+    image.onload = () => {
+      if (!active) return;
+      // The screen may have been turned, so fit the whole drawing in without stretching it
+      const scale = Math.min(canvas.width / image.width, canvas.height / image.height);
+      const [width, height] = [image.width * scale, image.height * scale];
+      ctx.save();
+      ctx.resetTransform();
+      ctx.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+      ctx.restore();
+      undoStack.current = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
+      isRestoring.current = false;
+    };
+    image.onerror = () => { isRestoring.current = false; };
+    image.src = saved;
+    return () => { active = false; };
+  }, [saveKey]);
+
+  /** Encoding takes a moment, so it is done in the background to keep drawing smooth. */
+  const save = useCallback(() => {
+    const id = ++latestSave.current;
+    isSaving.current = true;
+    canvasRef.current?.toBlob((blob) => {
+      if (!blob || id !== latestSave.current) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (id !== latestSave.current) return;
+        saveDrawing(saveKey, reader.result as string);
+        isSaving.current = false;
+      };
+      reader.readAsDataURL(blob);
+    }, 'image/png');
+  }, [saveKey]);
+
+  useEffect(() => {
+    const cancelSaving = () => {
+      latestSave.current++;
+      isSaving.current = false;
+    };
+    // The page may be closed right after a stroke, before it has been saved
+    const finishSaving = () => {
+      if (!isSaving.current || !canvasRef.current) return;
+      cancelSaving();
+      saveDrawing(saveKey, canvasRef.current.toDataURL('image/png'));
+    };
+    window.addEventListener('pagehide', finishSaving);
+    document.addEventListener('visibilitychange', finishSaving);
+    return () => {
+      window.removeEventListener('pagehide', finishSaving);
+      document.removeEventListener('visibilitychange', finishSaving);
+      // The drawing has been submitted or the round is over, so it must not be saved after it was deleted
+      cancelSaving();
+    };
+  }, [saveKey]);
 
   const getPos = (e: React.PointerEvent) => {
     const canvas = canvasRef.current!;
@@ -131,7 +195,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
   // Pointer events, since a tap on a phone is sent as both touch and mouse events but only one pointer.
   // The primary pointer is the mouse or the first finger.
   const startDraw = (e: React.PointerEvent) => {
-    if (disabled || !e.isPrimary || e.button !== 0) return;
+    if (disabled || isRestoring.current || !e.isPrimary || e.button !== 0) return;
     lastPos.current = getPos(e);
     hasDrawn.current = false;
     // A tap that closes a menu must not leave a dot, but a stroke can begin right away
@@ -154,6 +218,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     undoStack.current.push(snapshot);
     redoStack.current = [];
     syncUndoRedo();
+    save();
   };
 
   const clearCanvas = () => {
@@ -167,6 +232,7 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     undoStack.current.push(snapshot);
     redoStack.current = [];
     syncUndoRedo();
+    save();
   };
 
   const undo = useCallback(() => {
@@ -177,7 +243,8 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     redoStack.current.push(current);
     ctx.putImageData(undoStack.current[undoStack.current.length - 1], 0, 0);
     syncUndoRedo();
-  }, []);
+    save();
+  }, [save]);
 
   const redo = useCallback(() => {
     const canvas = canvasRef.current;
@@ -187,7 +254,8 @@ export default function DrawCanvas({ prompt, onSubmit, disabled }: DrawCanvasPro
     undoStack.current.push(next);
     ctx.putImageData(next, 0, 0);
     syncUndoRedo();
-  }, []);
+    save();
+  }, [save]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

@@ -61,6 +61,7 @@ Two Docker containers behind Cosmos Server (reverse proxy + SSL):
 - **Timers** are per room, chosen by the host in the lobby and sent with `/start` (defaults 90s draw / 30s guess; `WORD` uses the guess timer). The client submits on expiry.
 - **Shared reveal:** `rooms.reveal_step` counts the cards everyone has moved past, across all chains. The client sends the step it is on, and `DuckDbService.AdvanceReveal` only moves on from that step once. Only the host can advance, or anyone in the room when the host has not been seen for 30s (`GameService.CanAdvanceReveal`, polled as `canAdvanceReveal`). Play again is rejected until the last card has been shown.
 - **Joining, removing and starting** check that the room is in `LOBBY` under `_writeLock` (`AddPlayer`, `RemovePlayerFromLobby`, `StartRoom`), so every player in a game has a chain. A removed player's row is deleted, and their next poll has `removed: true`.
+- **Names are unique in a room:** `AddPlayer` turns a taken name into e.g. "Emil 2" under `_writeLock`, within the 20 characters the name fields allow.
 - **Play again** creates a new room and sets `next_room_code` on the old one.
 
 ### Polling
